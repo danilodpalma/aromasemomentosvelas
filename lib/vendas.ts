@@ -79,6 +79,18 @@ export function getPaymentGroup(
   return inferPaymentGroup(formaPagamento);
 }
 
+/**
+ * Ordena da venda mais recente para a mais antiga pela data da venda (não pela
+ * data de lançamento). No mesmo dia, a lançada por último vem primeiro.
+ */
+export function ordenarPorDataVenda<T extends { id: number; dataVenda: string }>(vendas: T[]): T[] {
+  return [...vendas].sort(
+    (a, b) =>
+      (b.dataVenda ?? "").slice(0, 10).localeCompare((a.dataVenda ?? "").slice(0, 10)) ||
+      b.id - a.id,
+  );
+}
+
 export function isCanceledStatus(status: string) {
   return normalizeText(status).includes("cancel");
 }
