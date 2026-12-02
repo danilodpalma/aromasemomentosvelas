@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { formatCurrencyInput, parseCurrencyInput } from "../lib/currency";
 import { useAuth } from "../context";
 import { authFetch } from "../lib/apiClient";
+import { ordenarPorDataVenda } from "../lib/vendas";
 import { COLORS } from "../styles/theme";
 import VendaForm, { VendaFormState } from "../components/vendas/VendaForm";
 import VendaTable, { VendaFilters } from "../components/vendas/VendaTable";
@@ -365,7 +366,7 @@ export default function Vendas() {
   const filteredVendas = getFilteredVendas();
 
   function getFilteredVendas() {
-    return vendasLista.filter((venda) => {
+    return ordenarPorDataVenda(vendasLista).filter((venda) => {
       const vendaDate = new Date(venda.dataVenda);
       const inicio = filters.dataInicio ? new Date(filters.dataInicio) : null;
       const fim = filters.dataFim ? new Date(filters.dataFim) : null;

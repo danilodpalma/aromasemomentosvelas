@@ -75,21 +75,11 @@ export default function Parametros() {
           { category: "purchaseStatus" as const, name: "Recebido" },
           { category: "purchaseType" as const, name: "Despesa" },
           { category: "purchaseType" as const, name: "Compra de Insumo" },
-          {
-            category: "paymentMethod" as const,
-            name: "A Receber",
-            paymentGroup: "a_receber",
-          },
-          {
-            category: "paymentMethod" as const,
-            name: "Consignação",
-            paymentGroup: "a_receber",
-          },
-          {
-            category: "paymentMethod" as const,
-            name: "Troca de Serviços",
-            paymentGroup: "doacao",
-          },
+          // Formas de pagamento NÃO entram aqui: são cadastro do usuário. Antes,
+          // "A Receber", "Consignação" e "Troca de Serviços" eram recriadas a cada
+          // abertura desta tela, desfazendo exclusões/renomeações.
+          // Os itens de compra acima ficam porque a tela/API de Compras depende
+          // desses nomes exatos para dar entrada no estoque.
           { category: "netWithdrawalPercent" as const, name: "35" },
           { category: "marginGreenPercent" as const, name: "50" },
           { category: "marginYellowPercent" as const, name: "30" },

@@ -36,7 +36,7 @@ export default withApiErrorHandling(async function handler(
 
   if (req.method === "GET") {
     const vendas = await prisma.venda.findMany({
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ dataVenda: "desc" }, { id: "desc" }],
       include: { itens: true },
     });
     return res.status(200).json(vendas);

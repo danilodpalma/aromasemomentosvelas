@@ -16,6 +16,7 @@ import {
   isCanceledStatus,
   getPaymentGroup,
   getSaleRevenue,
+  ordenarPorDataVenda,
 } from "../lib/vendas";
 
 type Venda = {
@@ -394,7 +395,26 @@ export default function Dashboard() {
     };
   });
 
-  const vendasRecentes = vendas.slice(0, 5);
+  // Todas as colunas são somas do mês, então o total do ano é a soma dos meses.
+  const totalAno = monthlySales.reduce(
+    (acc, m) => ({
+      faturamento: acc.faturamento + m.faturamento,
+      margem: acc.margem + m.margem,
+      recebido: acc.recebido + m.recebido,
+      aReceber: acc.aReceber + m.aReceber,
+      netRevenue: acc.netRevenue + m.netRevenue,
+      orderCount: acc.orderCount + m.orderCount,
+    }),
+    { faturamento: 0, margem: 0, recebido: 0, aReceber: 0, netRevenue: 0, orderCount: 0 },
+  );
+  const totalRowStyle = {
+    ...tdStyle,
+    fontWeight: 700,
+    borderTop: `2px solid ${COLORS.primaryDark}`,
+    background: "rgba(255,255,255,0.35)",
+  };
+
+  const vendasRecentes = ordenarPorDataVenda(vendas).slice(0, 5);
 
   // ---------- A receber (todo o histórico, da mais antiga para a mais nova) ----------
   const today = todayDay();
@@ -928,6 +948,27 @@ export default function Dashboard() {
                 </tr>
               ))}
             </tbody>
+            <tfoot>
+              <tr>
+                <td style={totalRowStyle}>Total {tableYear}</td>
+                <td style={totalRowStyle}>
+                  <span style={totalBadgeStyle}>
+                    {formatCurrency(totalAno.faturamento)}
+                  </span>
+                </td>
+                <td style={totalRowStyle}>{formatCurrency(totalAno.margem)}</td>
+                <td style={totalRowStyle}>{formatCurrency(totalAno.recebido)}</td>
+                <td style={totalRowStyle}>{formatCurrency(totalAno.aReceber)}</td>
+                <td style={totalRowStyle}>
+                  <span style={priceBadgeStyle}>
+                    {formatCurrency(totalAno.netRevenue)}
+                  </span>
+                </td>
+                <td style={totalRowStyle}>
+                  <span style={qtyBadgeStyle}>{totalAno.orderCount}</span>
+                </td>
+              </tr>
+            </tfoot>
           </table>
         </div>
       </section>
