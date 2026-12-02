@@ -55,11 +55,17 @@ export default withApiErrorHandling(async function handler(
 
   if (!delivered) {
     // Modo de teste do Resend (sem domínio verificado): não entregou de
-    // verdade. Registramos no log do servidor só pra permitir testar o
-    // sistema com outros e-mails enquanto o domínio não é verificado.
-    console.log(
-      `[MODO TESTE - e-mail não entregue] Código de acesso para ${normalizedEmail}: ${code}`,
-    );
+    // verdade. Só em desenvolvimento local mostramos o código no terminal;
+    // em produção nunca registramos códigos de acesso em log.
+    if (process.env.NODE_ENV !== "production") {
+      console.log(
+        `[DEV - e-mail não entregue] Código de acesso para ${normalizedEmail}: ${code}`,
+      );
+    } else {
+      console.warn(
+        `[e-mail não entregue] Código de acesso para ${normalizedEmail} não foi enviado (Resend em modo de teste).`,
+      );
+    }
   }
 
   return res.status(200).json(genericResponse);
