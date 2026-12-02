@@ -34,6 +34,8 @@ export type VendaRelatorio = {
     quantidade: number;
     precoUnitario?: number;
     custoUnitario?: number | null;
+    /** Kit de onde o item veio (o kit é gravado separado nos modelos). */
+    kitNome?: string | null;
   }>;
 };
 
@@ -271,6 +273,8 @@ export type ItemLinha = {
   custo: number | null;
   formaPagamento: string;
   grupo: PaymentGroup;
+  /** Nome do kit quando o item veio de um kit; null nos avulsos. */
+  kit: string | null;
 };
 
 /** Uma linha por venda. */
@@ -339,6 +343,7 @@ export function buildBase(
             quantidade: venda.quantidade,
             precoUnitario: venda.quantidade > 0 ? (valorVenda + desconto) / venda.quantidade : 0,
             custoUnitario: null,
+            kitNome: null,
           },
         ];
     const subtotalVenda = itens.reduce(
@@ -367,6 +372,7 @@ export function buildBase(
           item.custoUnitario == null ? null : item.custoUnitario * item.quantidade,
         formaPagamento: venda.formaPagamento,
         grupo,
+        kit: item.kitNome?.trim() || null,
       });
     }
 
@@ -461,6 +467,100 @@ export function rankingProdutos(itens: ItemLinha[]): ProdutoResumo[] {
       margem,
       margemPercent:
         faturamentoComCusto > 0 ? (margem / faturamentoComCusto) * 100 : 0,
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Kits vendidos
+// ---------------------------------------------------------------------------
+
+/** Composição atual de um kit: modelo → unidades em 1 kit. */
+export type ComposicaoKit = { kit: string; itens: Array<{ produto: string; quantidade: number }> };
+
+export type KitResumo = {
+  kit: string;
+  /** Quantidade de kits vendidos (não de itens). */
+  kits: number;
+  pedidos: number;
+  faturamento: number;
+  custo: number;
+  margem: number;
+  margemPercent: number;
+  unidadesSemCusto: number;
+  /** "1x Vela A + 1x Sabonete B" (composição atual ou a da última venda). */
+  composicao: string;
+};
+
+/**
+ * Na venda o kit vira itens de modelo. Para saber QUANTOS kits saíram em cada
+ * venda, divide as unidades de cada modelo pelas unidades dele em 1 kit
+ * (composição atual) e usa o menor resultado. Kit sem composição conhecida
+ * (excluído/alterado): usa a menor quantidade entre os itens da venda.
+ */
+export function rankingKits(itens: ItemLinha[], composicoes: ComposicaoKit[] = []): KitResumo[] {
+  const porKit = new Map<string, Map<string, number>>();
+  const composicaoTexto = new Map<string, string>();
+  for (const c of composicoes) {
+    const key = normalizeText(c.kit);
+    porKit.set(key, new Map(c.itens.map((i) => [normalizeText(i.produto), i.quantidade])));
+    composicaoTexto.set(key, c.itens.map((i) => `${i.quantidade}x ${i.produto}`).join(" + "));
+  }
+
+  // Agrupa por kit e por venda.
+  const grupos = new Map<string, { kit: string; vendas: Map<number, ItemLinha[]> }>();
+  for (const item of itens) {
+    if (!item.kit) continue;
+    const key = normalizeText(item.kit);
+    const grupo = grupos.get(key) ?? { kit: item.kit, vendas: new Map<number, ItemLinha[]>() };
+    const linhas = grupo.vendas.get(item.vendaId) ?? [];
+    linhas.push(item);
+    grupo.vendas.set(item.vendaId, linhas);
+    grupos.set(key, grupo);
+  }
+
+  return [...grupos.entries()].map(([key, grupo]) => {
+    const composicao = porKit.get(key);
+    let kits = 0;
+    let faturamento = 0;
+    let custo = 0;
+    let faturamentoComCusto = 0;
+    let unidadesSemCusto = 0;
+    let ultimaComposicao = "";
+    for (const linhas of grupo.vendas.values()) {
+      // Junta o mesmo modelo repetido na venda.
+      const unidades = new Map<string, number>();
+      for (const l of linhas) unidades.set(l.produtoKey, (unidades.get(l.produtoKey) ?? 0) + l.unidades);
+      const divisoes = composicao
+        ? [...unidades].filter(([p]) => composicao.has(p)).map(([p, u]) => u / (composicao.get(p) || 1))
+        : [];
+      const kitsVenda = divisoes.length
+        ? Math.max(1, Math.round(Math.min(...divisoes)))
+        : Math.max(1, Math.min(...unidades.values()));
+      kits += kitsVenda;
+      ultimaComposicao = linhas
+        .map((l) => `${Math.max(1, Math.round(l.unidades / kitsVenda))}x ${l.produto}`)
+        .join(" + ");
+      for (const l of linhas) {
+        faturamento += l.faturamento;
+        if (l.custo == null) unidadesSemCusto += l.unidades;
+        else if (l.grupo !== "doacao") {
+          custo += l.custo;
+          faturamentoComCusto += l.faturamento;
+        }
+      }
+    }
+    const margem = faturamentoComCusto - custo;
+    return {
+      kit: grupo.kit,
+      kits,
+      pedidos: grupo.vendas.size,
+      faturamento,
+      custo,
+      margem,
+      margemPercent: faturamentoComCusto > 0 ? (margem / faturamentoComCusto) * 100 : 0,
+      unidadesSemCusto,
+      composicao: composicaoTexto.get(key) ?? ultimaComposicao,
     };
   });
 }
