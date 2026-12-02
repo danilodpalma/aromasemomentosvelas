@@ -260,9 +260,6 @@ export default function VendaTable({
                   {opt.name}
                 </option>
               ))}
-              {!paymentMethods.some(
-                (method) => method.name.trim().toLowerCase() === "consignação",
-              ) && <option value="Consignação">Consignação</option>}
             </select>
           </label>
         </div>
