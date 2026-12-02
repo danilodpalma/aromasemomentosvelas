@@ -8,6 +8,8 @@
     "start:remote": "next start -H 0.0.0.0 -p 3000",
     "lint": "next lint",
     "prisma": "prisma",
+    "db:push:prod": "node scripts/db-push-producao.js",
+    "db:copiar-producao": "node scripts/copiar-producao-para-dev.js",
     "postinstall": "npx prisma generate"
   },
   "dependencies": {

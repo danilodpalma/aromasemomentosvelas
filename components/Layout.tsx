@@ -208,6 +208,66 @@ function MenuDropdown({ item, pathname }: { item: MenuItem; pathname: string }) 
   );
 }
 
+/** Altura da faixa de ambiente (o cabeçalho fixo começa logo abaixo dela). */
+const FAIXA_ALTURA = 28;
+
+type InfoAmbiente = { ambiente: string; bancoProducao?: boolean; conferido?: boolean };
+
+/**
+ * Faixa no topo quando o sistema roda com `npm run dev`: vermelha no banco de
+ * desenvolvimento; alerta listrado se o dev estiver ligado ao banco de produção.
+ * No site da Vercel (build de produção) não aparece.
+ */
+function useAmbienteDev() {
+  const [info, setInfo] = useState<InfoAmbiente | null>(null);
+  useEffect(() => {
+    if (process.env.NODE_ENV === "production") return;
+    fetch("/api/ambiente")
+      .then((res) => res.json())
+      .then((data: InfoAmbiente) => setInfo(data))
+      .catch(() => setInfo({ ambiente: "desenvolvimento", conferido: false }));
+  }, []);
+  return info?.ambiente === "desenvolvimento" ? info : null;
+}
+
+function FaixaAmbiente({ info }: { info: InfoAmbiente }) {
+  const perigo = Boolean(info.bancoProducao);
+  const texto = perigo
+    ? "⚠ ATENÇÃO: ambiente de desenvolvimento ligado ao banco de PRODUÇÃO — tudo o que fizer aqui altera os dados reais"
+    : info.conferido
+      ? "DESENVOLVIMENTO · banco de testes (aromas-dev) — pode testar à vontade"
+      : "DESENVOLVIMENTO · não foi possível conferir o banco (falta o .env.producao)";
+  return (
+    <div
+      role="status"
+      className="no-print"
+      style={{
+        position: "sticky",
+        top: 0,
+        zIndex: 101,
+        height: FAIXA_ALTURA,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "0 12px",
+        fontSize: 12.5,
+        fontWeight: 700,
+        letterSpacing: 0.3,
+        color: perigo ? "#111827" : "#ffffff",
+        background: perigo
+          ? "repeating-linear-gradient(135deg, #facc15 0 14px, #fde047 14px 28px)"
+          : "#b91c1c",
+        borderBottom: perigo ? "2px solid #111827" : "none",
+        whiteSpace: "nowrap",
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+      }}
+    >
+      {texto}
+    </div>
+  );
+}
+
 export default function Layout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { user, isAuthenticated, isAdmin, isLoading, logout } = useAuth();
@@ -242,9 +302,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const currentMenu = allMenuPages.find((item) => item.href === router.pathname);
 
   // Se encontrar o menu, monta "Aromas e Momentos | Nome". Se não encontrar (ex: home), deixa apenas "Aromas e Momentos"
-  const pageTitle = currentMenu
+  const ambienteDev = useAmbienteDev();
+  const tituloBase = currentMenu
     ? `Aromas e Momentos | ${currentMenu.label}`
     : "Aromas e Momentos";
+  const pageTitle = ambienteDev
+    ? `${ambienteDev.bancoProducao ? "[DEV⚠PROD]" : "[DEV]"} ${tituloBase}`
+    : tituloBase;
 
   return (
     <div
@@ -260,11 +324,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         <link rel="icon" href="/favicon.png" type="image/png" />
       </Head>
 
+      {ambienteDev && <FaixaAmbiente info={ambienteDev} />}
+
       <header
         className="no-print"
         style={{
           position: "sticky",
-          top: 0,
+          top: ambienteDev ? FAIXA_ALTURA : 0,
           zIndex: 100,
           borderBottom: COLORS.cardBorder,
           background: `linear-gradient(135deg, ${COLORS.cardGradientFrom} 0%, ${COLORS.cardGradientTo} 100%)`,

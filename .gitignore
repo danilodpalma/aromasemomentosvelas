@@ -2,5 +2,8 @@ node_modules
 .next
 out
 .env
+# Qualquer arquivo de ambiente (.env.producao, .env.local...) tem senha: nunca versionar.
+.env*
+!.env.example
 *.log
 prisma/dev.db
