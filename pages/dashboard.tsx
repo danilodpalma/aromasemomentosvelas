@@ -10,6 +10,7 @@ import {
 } from "../components/vendas/ConfirmarPagamento";
 import { useAuth } from "../context";
 import { diffDays, todayDay } from "../lib/relatorios";
+import { metaDoMes, progressoMeta, type Metas } from "../lib/metas";
 import {
   summarizeVendas,
   summarizeByProduct,
@@ -233,6 +234,146 @@ function KpiCard({
   );
 }
 
+/** % da meta na tabela mês a mês: verde quando bate (texto + cor). */
+function PercentMeta({ valor }: { valor: number }) {
+  const bateu = valor >= 100;
+  return (
+    <span
+      style={{
+        display: "inline-flex",
+        padding: "4px 8px",
+        borderRadius: 999,
+        fontWeight: 700,
+        whiteSpace: "nowrap",
+        background: bateu ? "rgba(34, 197, 94, 0.12)" : "rgba(167, 117, 75, 0.12)",
+        color: bateu ? "#166534" : "#5b3a22",
+      }}
+    >
+      {bateu ? "✓ " : ""}
+      {formatPercent(valor)}
+    </span>
+  );
+}
+
+/** Card "Meta do mês": progresso, quanto falta, venda por dia e projeção. */
+function MetaCard({
+  mesLabel,
+  meta,
+  origem,
+  faturamento,
+  progresso,
+}: {
+  mesLabel: string;
+  meta: number;
+  origem: "mes" | "padrao";
+  faturamento: number;
+  progresso: ReturnType<typeof progressoMeta>;
+}) {
+  const noRitmo = progresso.projecao != null && progresso.projecao >= meta;
+  const status = progresso.atingida
+    ? { texto: "🎉 Meta batida!", cor: "#166534", barra: "#16a34a" }
+    : progresso.situacao === "passado"
+      ? { texto: "Mês encerrado abaixo da meta", cor: "#b45309", barra: "#d97706" }
+      : progresso.situacao === "futuro"
+        ? { texto: "Mês ainda não começou", cor: COLORS.grayText, barra: COLORS.primary }
+        : noRitmo
+          ? { texto: "No ritmo para bater a meta", cor: "#166534", barra: "#16a34a" }
+          : { texto: "Abaixo do ritmo da meta", cor: "#b45309", barra: "#d97706" };
+  // Onde deveria estar hoje (ritmo linear), para comparar com a barra.
+  const esperado =
+    progresso.situacao === "atual"
+      ? ((progresso.diasNoMes - progresso.diasRestantes + 1) / progresso.diasNoMes) * 100
+      : null;
+  const largura = Math.min(progresso.percentual, 100);
+
+  return (
+    <section style={{ ...cardStyle, padding: 20, marginTop: 16 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "baseline" }}>
+        <div>
+          <p style={{ margin: 0, color: "#6b7280" }}>
+            Meta de {mesLabel}
+            {origem === "padrao" && <span style={hintStyle}> · meta padrão</span>}
+          </p>
+          <p style={{ margin: "6px 0 0", fontSize: 22, fontWeight: 700, color: COLORS.primaryDark }}>
+            {formatCurrency(faturamento)}{" "}
+            <span style={{ fontSize: 15, fontWeight: 600, color: COLORS.grayText }}>
+              de {formatCurrency(meta)}
+            </span>
+          </p>
+        </div>
+        <div style={{ textAlign: "right" }}>
+          <p style={{ margin: 0, fontSize: 26, fontWeight: 800, color: status.cor }}>
+            {formatPercent(progresso.percentual)}
+          </p>
+          <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: status.cor }}>{status.texto}</p>
+        </div>
+      </div>
+
+      <div
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(largura)}
+        aria-label={`Meta de ${mesLabel}: ${formatPercent(progresso.percentual)}`}
+        style={{
+          position: "relative",
+          height: 14,
+          marginTop: 12,
+          borderRadius: 999,
+          background: "rgba(167, 117, 75, 0.15)",
+          overflow: "hidden",
+        }}
+      >
+        <div
+          style={{
+            width: `${largura}%`,
+            height: "100%",
+            borderRadius: 999,
+            background: status.barra,
+            transition: "width 0.4s ease",
+          }}
+        />
+        {esperado != null && (
+          <div
+            title={`Ritmo esperado para hoje: ${formatPercent(esperado)}`}
+            style={{
+              position: "absolute",
+              top: -2,
+              bottom: -2,
+              left: `calc(${Math.min(esperado, 100)}% - 1px)`,
+              width: 2,
+              background: COLORS.primaryDark,
+              opacity: 0.6,
+            }}
+          />
+        )}
+      </div>
+
+      <div style={{ display: "flex", gap: 24, flexWrap: "wrap", marginTop: 12, fontSize: 14 }}>
+        {!progresso.atingida && (
+          <span>
+            Falta <strong>{formatCurrency(progresso.falta)}</strong>
+          </span>
+        )}
+        {progresso.porDiaNecessario != null && (
+          <span>
+            Precisa vender <strong>{formatCurrency(progresso.porDiaNecessario)}/dia</strong>{" "}
+            <span style={hintStyle}>
+              nos {progresso.diasRestantes} {progresso.diasRestantes === 1 ? "dia que falta" : "dias que faltam"} (com hoje)
+            </span>
+          </span>
+        )}
+        {progresso.situacao === "atual" && progresso.projecao != null && (
+          <span>
+            No ritmo atual fecha em <strong>{formatCurrency(progresso.projecao)}</strong>{" "}
+            <span style={hintStyle}>({formatPercent((progresso.projecao / meta) * 100)} da meta)</span>
+          </span>
+        )}
+      </div>
+    </section>
+  );
+}
+
 export default function Dashboard() {
   const hoje = new Date();
   const { canEdit } = useAuth();
@@ -249,6 +390,17 @@ export default function Dashboard() {
   const [productSort, setProductSort] = useState<ProductSort>("margem");
   const [marginBands, setMarginBands] =
     useState<MarginBands>(DEFAULT_MARGIN_BANDS);
+  const [metas, setMetas] = useState<Metas>({});
+
+  // Metas de faturamento (Parâmetros); falha aqui não bloqueia o dashboard.
+  useEffect(() => {
+    authFetch("/api/metas")
+      .then(async (res) => {
+        const data = await res.json();
+        if (res.ok && data && typeof data === "object") setMetas(data);
+      })
+      .catch((error) => console.error("Falha ao carregar metas:", error));
+  }, []);
 
   useEffect(() => {
     async function load() {
@@ -358,6 +510,25 @@ export default function Dashboard() {
 
   const vendasNoPeriodo = vendas.filter(isInPeriod);
   const resumo = summarizeVendas(vendasNoPeriodo, paymentMethods);
+
+  // ---------- Meta do mês ----------
+  // Filtro por mês: meta desse mês; outros filtros: meta do mês atual.
+  const diaHoje = todayDay();
+  const mesDaMeta = periodMode === "mes" ? monthKey : diaHoje.slice(0, 7);
+  const metaInfo = metaDoMes(mesDaMeta, metas);
+  const faturamentoMesDaMeta =
+    periodMode === "mes"
+      ? resumo.faturamento
+      : summarizeVendas(
+          vendas.filter((venda) => venda.dataVenda?.slice(0, 7) === mesDaMeta),
+          paymentMethods,
+        ).faturamento;
+  const progressoDaMeta =
+    metaInfo.valor != null
+      ? progressoMeta({ mes: mesDaMeta, meta: metaInfo.valor, faturamento: faturamentoMesDaMeta, hoje: diaHoje })
+      : null;
+  const [anoMeta, numMeta] = mesDaMeta.split("-").map(Number);
+  const mesDaMetaLabel = `${MONTHS[numMeta - 1]}/${anoMeta}`;
   const margemPorProduto = summarizeByProduct(
     vendasNoPeriodo,
     paymentMethods,
@@ -392,6 +563,7 @@ export default function Dashboard() {
       aReceber: resumoMes.aReceber,
       netRevenue: resumoMes.faturamento * (netWithdrawalPercent / 100),
       orderCount: resumoMes.pedidos,
+      meta: metaDoMes(key, metas).valor,
     };
   });
 
@@ -404,8 +576,9 @@ export default function Dashboard() {
       aReceber: acc.aReceber + m.aReceber,
       netRevenue: acc.netRevenue + m.netRevenue,
       orderCount: acc.orderCount + m.orderCount,
+      meta: acc.meta + (m.meta ?? 0),
     }),
-    { faturamento: 0, margem: 0, recebido: 0, aReceber: 0, netRevenue: 0, orderCount: 0 },
+    { faturamento: 0, margem: 0, recebido: 0, aReceber: 0, netRevenue: 0, orderCount: 0, meta: 0 },
   );
   const totalRowStyle = {
     ...tdStyle,
@@ -567,6 +740,22 @@ export default function Dashboard() {
           color="#7c3aed"
         />
       </section>
+
+      {metaInfo.valor != null && metaInfo.origem && progressoDaMeta ? (
+        <MetaCard
+          mesLabel={mesDaMetaLabel}
+          meta={metaInfo.valor}
+          origem={metaInfo.origem}
+          faturamento={faturamentoMesDaMeta}
+          progresso={progressoDaMeta}
+        />
+      ) : (
+        canEdit && (
+          <p style={{ ...hintStyle, marginTop: 12 }}>
+            🎯 Defina a meta de faturamento de cada mês em Configurações › Parâmetros.
+          </p>
+        )
+      )}
 
       {resumo.semTipo.pedidos > 0 && (
         <div
@@ -915,6 +1104,8 @@ export default function Dashboard() {
                 <th style={thStyle}>A receber</th>
                 <th style={thStyle}>Líquido ({netWithdrawalPercent}%)</th>
                 <th style={thStyle}>Pedidos</th>
+                <th style={thStyle}>Meta</th>
+                <th style={thStyle}>% da meta</th>
               </tr>
             </thead>
             <tbody>
@@ -945,6 +1136,10 @@ export default function Dashboard() {
                   <td style={tdStyle}>
                     <span style={qtyBadgeStyle}>{month.orderCount}</span>
                   </td>
+                  <td style={tdStyle}>{month.meta != null ? formatCurrency(month.meta) : "—"}</td>
+                  <td style={tdStyle}>
+                    {month.meta ? <PercentMeta valor={(month.faturamento / month.meta) * 100} /> : "—"}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -966,6 +1161,10 @@ export default function Dashboard() {
                 </td>
                 <td style={totalRowStyle}>
                   <span style={qtyBadgeStyle}>{totalAno.orderCount}</span>
+                </td>
+                <td style={totalRowStyle}>{totalAno.meta ? formatCurrency(totalAno.meta) : "—"}</td>
+                <td style={totalRowStyle}>
+                  {totalAno.meta ? <PercentMeta valor={(totalAno.faturamento / totalAno.meta) * 100} /> : "—"}
                 </td>
               </tr>
             </tfoot>
