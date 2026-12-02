@@ -206,3 +206,12 @@ model KitItem {
   @@index([kitId])
   @@index([modeloId])
 }
+
+// Meta de faturamento por mês ("AAAA-MM"); mes = "padrao" vale para os meses
+// sem meta própria. Comparada com o faturamento líquido do Dashboard.
+model MetaMensal {
+  id        Int      @id @default(autoincrement())
+  mes       String   @unique
+  valor     Float
+  updatedAt DateTime @updatedAt
+}
