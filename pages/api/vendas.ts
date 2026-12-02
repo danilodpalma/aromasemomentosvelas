@@ -3,6 +3,8 @@ import { prisma } from "../../lib/prisma";
 import { withApiErrorHandling } from "../../lib/api";
 import { requireDataAccess } from "../../lib/auth";
 import { calcularCustoModelo } from "../../lib/custos";
+import { chaveNome } from "../../lib/clientes";
+import { resolverClienteDaVenda } from "../../lib/clientesDb";
 
 /**
  * Custo total de fabricação de 1 unidade de cada modelo, com os preços de
@@ -100,11 +102,17 @@ export default withApiErrorHandling(async function handler(
     const custos = await custosAtuaisPorModelo(
       normalizedItems.map((item) => item.modeloVela),
     );
+    // Liga ao cadastro (cria a cliente se o nome ainda não existir).
+    const clienteCadastro = await resolverClienteDaVenda(prisma, {
+      clienteId: req.body.clienteId,
+      nome: cliente,
+    });
 
     const venda = await prisma.venda.create({
       data: {
         dataVenda: new Date(dataVenda || new Date()),
-        cliente,
+        cliente: clienteCadastro.nome,
+        clienteId: clienteCadastro.id,
         modeloVela: firstItem.modeloVela,
         quantidade: normalizedItems.reduce(
           (sum, item) => sum + item.quantidade,
@@ -210,11 +218,25 @@ export default withApiErrorHandling(async function handler(
     );
 
     // Escrita aninhada: apagar e recriar os itens roda numa única transação.
+    // Só mexe no cadastro se a cliente foi escolhida na lista ou o nome mudou;
+    // editar uma venda antiga sem trocar o nome não cria cliente.
+    const trocouCliente =
+      (req.body.clienteId != null &&
+        Number(req.body.clienteId) !== existing.clienteId) ||
+      (cliente != null && chaveNome(cliente) !== chaveNome(existing.cliente));
+    const clienteCadastro = trocouCliente
+      ? await resolverClienteDaVenda(prisma, {
+          clienteId: req.body.clienteId,
+          nome: cliente ?? existing.cliente,
+        })
+      : null;
+
     const updated = await prisma.venda.update({
       where: { id },
       data: {
         dataVenda: dataVenda ? new Date(dataVenda) : existing.dataVenda,
-        cliente: cliente ?? existing.cliente,
+        cliente: clienteCadastro?.nome ?? cliente ?? existing.cliente,
+        clienteId: clienteCadastro ? clienteCadastro.id : existing.clienteId,
         modeloVela: firstItem.modeloVela,
         quantidade:
           normalizedItems.reduce((sum, item) => sum + item.quantidade, 0) ||

@@ -21,6 +21,7 @@ const menuItems: MenuItem[] = [
     label: "Vendas",
     children: [
       { href: "/vendas", label: "Lançamentos" },
+      { href: "/vendas/clientes", label: "Clientes" },
       { href: "/vendas/relatorios", label: "Relatórios" },
     ],
   },

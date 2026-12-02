@@ -3,8 +3,12 @@ import { formatCurrencyInput, parseCurrencyInput } from "../lib/currency";
 import { useAuth } from "../context";
 import { authFetch } from "../lib/apiClient";
 import { ordenarPorDataVenda } from "../lib/vendas";
+import { chaveNome } from "../lib/clientes";
 import { COLORS } from "../styles/theme";
-import VendaForm, { VendaFormState } from "../components/vendas/VendaForm";
+import VendaForm, {
+  ClienteOpcao,
+  VendaFormState,
+} from "../components/vendas/VendaForm";
 import VendaTable, { VendaFilters } from "../components/vendas/VendaTable";
 
 type Venda = {
@@ -67,6 +71,7 @@ export default function Vendas() {
   const { canEdit, canDelete } = useAuth();
   const [vendas, setVendas] = useState<Venda[]>([]);
   const [modelos, setModelos] = useState<Modelo[]>([]);
+  const [clientes, setClientes] = useState<ClienteOpcao[]>([]);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [formMode, setFormMode] = useState<"idle" | "new" | "edit">("idle");
   const [filters, setFilters] = useState<VendaFilters>({
@@ -102,6 +107,21 @@ export default function Vendas() {
     setMessage(text);
     setMessageKind(kind);
   }
+
+  // Lista do cadastro para sugerir no campo Cliente (falha aqui não bloqueia a tela).
+  async function loadClientes() {
+    try {
+      const res = await authFetch("/api/clientes");
+      const data = await res.json();
+      if (res.ok && Array.isArray(data)) setClientes(data as ClienteOpcao[]);
+    } catch (error) {
+      console.error("Falha ao carregar clientes:", error);
+    }
+  }
+
+  useEffect(() => {
+    void loadClientes();
+  }, []);
 
   useEffect(() => {
     async function load() {
@@ -311,9 +331,14 @@ export default function Vendas() {
     const freteValor = Number(parseCurrencyInput(form.frete || "0"));
     const totalPedido = Math.max(subtotalPedido - descontoValor, 0) + freteValor;
 
+    const clienteCadastro = clientes.find(
+      (cliente) => chaveNome(cliente.nome) === chaveNome(form.cliente),
+    );
+
     const payload = {
       dataVenda: form.dataVenda,
       cliente: form.cliente,
+      clienteId: clienteCadastro?.id,
       modeloVela: firstItem.modeloVela,
       quantidade: normalizedItens.reduce(
         (sum, item) => sum + item.quantidade,
@@ -348,6 +373,8 @@ export default function Vendas() {
       } else {
         setVendas((prev) => [saved, ...(Array.isArray(prev) ? prev : [])]);
       }
+      // A venda pode ter cadastrado uma cliente nova.
+      void loadClientes();
       resetForm();
       showMessage(
         editingId
@@ -442,6 +469,7 @@ export default function Vendas() {
             form={form}
             setForm={setForm}
             modelos={modelos}
+            clientes={clientes}
             paymentMethods={paymentMethods}
             saleStatuses={saleStatuses}
             dataVendaInputRef={dataVendaInputRef}
