@@ -8,6 +8,15 @@ import { useAuth } from "../context";
 import { authFetch } from "../lib/apiClient";
 import { COLORS } from "../styles/theme";
 import { calcularCustoModelo } from "../lib/custos";
+import {
+  avaliarPreco,
+  FAIXAS_PADRAO,
+  faixaDaMargem,
+  normalizarFaixas,
+  type Faixa,
+  type FaixasMargem,
+} from "../lib/precificacao";
+import { custoDoKit, precoAvulso } from "../lib/kits";
 
 type Insumo = {
   id: number;
@@ -101,6 +110,36 @@ const totalBadgeStyle: React.CSSProperties = {
   fontWeight: 800,
 };
 
+// Faixa da margem: mesmas cores do Dashboard, sempre com texto junto.
+const FAIXA_ESTILO: Record<Faixa, { rotulo: string; background: string; color: string }> = {
+  verde: { rotulo: "🟢", background: "rgba(34, 197, 94, 0.12)", color: "#166534" },
+  amarela: { rotulo: "🟡", background: "rgba(234, 179, 8, 0.15)", color: "#854d0e" },
+  vermelha: { rotulo: "🔴", background: "rgba(220, 38, 38, 0.12)", color: "#b91c1c" },
+};
+
+function MargemBadge({ margem, faixa }: { margem: number | null; faixa: Faixa | null }) {
+  if (margem == null || faixa == null) return <span style={{ color: COLORS.grayText }}>—</span>;
+  const estilo = FAIXA_ESTILO[faixa];
+  return (
+    <span
+      style={{ ...badgeStyle, background: estilo.background, color: estilo.color }}
+      title={`Margem real na faixa ${faixa}`}
+    >
+      {estilo.rotulo} {margem.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}%
+    </span>
+  );
+}
+
+type KitPrecificacao = {
+  id: number;
+  nome: string;
+  ativo: boolean;
+  valorVendido: number;
+  custoExtra: number;
+  obsCustoExtra: string | null;
+  itens: { modeloId: number; quantidade: number; modelo: { nome: string; valorVendido: number } }[];
+};
+
 const actionButtonStyle: React.CSSProperties = {
   padding: "5px 8px",
   color: "white",
@@ -118,6 +157,31 @@ export default function Calculo() {
   const [expandedRows, setExpandedRows] = useState<Set<number>>(new Set());
   const [message, setMessage] = useState<string>("");
   const [searchTerm, setSearchTerm] = useState("");
+  const [faixas, setFaixas] = useState<FaixasMargem>(FAIXAS_PADRAO);
+  const [somenteAtencao, setSomenteAtencao] = useState(false);
+  const [kits, setKits] = useState<KitPrecificacao[]>([]);
+  const [custosModelos, setCustosModelos] = useState<Record<number, number>>({});
+
+  // Faixas da margem (Parâmetros) e kits; falha aqui não bloqueia a tela.
+  useEffect(() => {
+    const lerPercentual = async (categoria: string) => {
+      const res = await authFetch(`/api/productTypes?category=${categoria}`);
+      const data = await res.json();
+      const valor = Number(Array.isArray(data) ? data[0]?.name : NaN);
+      return res.ok && Number.isFinite(valor) ? valor : null;
+    };
+    Promise.all([lerPercentual("marginGreenPercent"), lerPercentual("marginYellowPercent")])
+      .then(([verde, amarela]) => setFaixas(normalizarFaixas(verde, amarela)))
+      .catch((error) => console.error("Falha ao carregar faixas:", error));
+    authFetch("/api/kits")
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) return;
+        setKits(Array.isArray(data?.kits) ? data.kits : []);
+        setCustosModelos(data?.custosModelos ?? {});
+      })
+      .catch((error) => console.error("Falha ao carregar kits:", error));
+  }, []);
 
   // Salvar valor vendido
   async function saveValorVendido(modeloId: number) {
@@ -229,8 +293,40 @@ export default function Calculo() {
     (modelo) => modelo.ativo !== false,
   );
   // A busca filtra só as linhas exibidas; o total continua sendo o de modelos ativos.
-  const visibleModelos = filteredModelos.filter((modelo) =>
-    modelo.nome.toLowerCase().includes(searchTerm.trim().toLowerCase()),
+  /**
+   * Preço praticado para a avaliação: o que está sendo digitado (simulação,
+   * ainda não salvo) ou o valor vendido salvo.
+   */
+  function precoPraticado(modelo: Modelo) {
+    const digitado = (tempValues[modelo.id] ?? "").trim();
+    return digitado
+      ? { valor: parseCurrencyInput(digitado), simulando: true }
+      : { valor: Number(calculos[modelo.id] || 0), simulando: false };
+  }
+
+  function avaliarModelo(modelo: Modelo) {
+    const custo = calcularCustoModelo(modelo, insumos);
+    return avaliarPreco({
+      custo: custo.totalCost,
+      sugerido: custo.priceSuggested,
+      praticado: precoPraticado(modelo).valor,
+      faixas,
+    });
+  }
+
+  const avaliacoes = new Map(filteredModelos.map((modelo) => [modelo.id, avaliarModelo(modelo)]));
+  const resumoFaixas = { verde: 0, amarela: 0, vermelha: 0, semPreco: 0, abaixo: 0, atencao: 0 };
+  for (const avaliacao of avaliacoes.values()) {
+    if (avaliacao.faixa) resumoFaixas[avaliacao.faixa] += 1;
+    else resumoFaixas.semPreco += 1;
+    if (avaliacao.abaixoDoSugerido != null) resumoFaixas.abaixo += 1;
+    if (avaliacao.precisaAtencao) resumoFaixas.atencao += 1;
+  }
+
+  const visibleModelos = filteredModelos.filter(
+    (modelo) =>
+      modelo.nome.toLowerCase().includes(searchTerm.trim().toLowerCase()) &&
+      (!somenteAtencao || avaliacoes.get(modelo.id)?.precisaAtencao),
   );
 
   function calculateCosts(modelo: Modelo) {
@@ -301,6 +397,51 @@ export default function Calculo() {
             }}
           />
         </div>
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 10,
+            marginBottom: 16,
+            padding: "10px 12px",
+            borderRadius: 10,
+            background: "rgba(255,255,255,0.6)",
+            border: "1px solid rgba(166, 116, 71, 0.18)",
+            fontSize: 13,
+          }}
+        >
+          <span style={{ fontWeight: 700, color: COLORS.primaryDark }}>Margem real:</span>
+          {(["verde", "amarela", "vermelha"] as const).map((faixa) => (
+            <span
+              key={faixa}
+              style={{ ...badgeStyle, background: FAIXA_ESTILO[faixa].background, color: FAIXA_ESTILO[faixa].color }}
+            >
+              {FAIXA_ESTILO[faixa].rotulo} {resumoFaixas[faixa]} {faixa}
+              {resumoFaixas[faixa] === 1 ? "" : "s"}
+            </span>
+          ))}
+          {resumoFaixas.semPreco > 0 && (
+            <span style={{ color: COLORS.grayText }}>{resumoFaixas.semPreco} sem valor vendido</span>
+          )}
+          <span style={{ color: resumoFaixas.abaixo ? "#b45309" : COLORS.grayText, fontWeight: 600 }}>
+            · {resumoFaixas.abaixo} abaixo do preço sugerido
+          </span>
+          <label
+            style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 6, fontWeight: 600, cursor: "pointer" }}
+          >
+            <input
+              type="checkbox"
+              checked={somenteAtencao}
+              onChange={(e) => setSomenteAtencao(e.target.checked)}
+            />
+            Só os que precisam de atenção ({resumoFaixas.atencao})
+          </label>
+          <span style={{ flexBasis: "100%", color: COLORS.grayText, fontSize: 12 }}>
+            Faixas de Parâmetros: verde a partir de {faixas.verde}%, amarela a partir de {faixas.amarela}%.
+            Ao digitar um novo valor vendido, a margem real é simulada antes de salvar.
+          </span>
+        </div>
         <table
           style={{ width: "100%", borderCollapse: "collapse", fontSize: 11.5 }}
         >
@@ -328,6 +469,7 @@ export default function Calculo() {
               <th style={thStyle}>
                 Valor Vendido
               </th>
+              <th style={thStyle}>Margem real</th>
               <th style={thStyle}>
                 Preço Final P/ Venda
               </th>
@@ -336,7 +478,7 @@ export default function Calculo() {
           <tbody>
             {visibleModelos.length === 0 ? (
               <tr>
-                <td colSpan={11} style={{ ...tdStyle, padding: 16 }}>
+                <td colSpan={12} style={{ ...tdStyle, padding: 16 }}>
                   {searchTerm
                     ? "Nenhum modelo encontrado para essa busca."
                     : "Nenhum modelo cadastrado ainda."}
@@ -508,6 +650,26 @@ export default function Calculo() {
                           )}
                         </div>
                       </td>
+                      <td style={tdStyle}>
+                        {(() => {
+                          const avaliacao = avaliacoes.get(modelo.id);
+                          const simulando = precoPraticado(modelo).simulando;
+                          if (!avaliacao) return null;
+                          return (
+                            <div style={{ display: "grid", gap: 4, justifyItems: "center" }}>
+                              <MargemBadge margem={avaliacao.margemReal} faixa={avaliacao.faixa} />
+                              {avaliacao.abaixoDoSugerido != null && (
+                                <span style={{ fontSize: 11, fontWeight: 600, color: "#b45309", whiteSpace: "nowrap" }}>
+                                  ⚠ R$ {avaliacao.abaixoDoSugerido.toFixed(2)} abaixo do sugerido
+                                </span>
+                              )}
+                              {simulando && (
+                                <span style={{ fontSize: 11, color: COLORS.grayText }}>simulação (não salvo)</span>
+                              )}
+                            </div>
+                          );
+                        })()}
+                      </td>
                       <td
                         style={tdStyle}
                       >
@@ -517,7 +679,7 @@ export default function Calculo() {
                     {expandedRows.has(modelo.id) && (
                       <tr>
                         <td
-                          colSpan={11}
+                          colSpan={12}
                           style={{
                             padding: 12,
                             background: "rgb(252, 250, 246)",
@@ -714,6 +876,202 @@ export default function Calculo() {
           </tbody>
         </table>
       </div>
+
+      <KitsPrecificacao
+        kits={kits}
+        custosModelos={custosModelos}
+        faixas={faixas}
+        canEdit={canEdit}
+        onKitSalvo={(kit) => {
+          setKits((prev) => prev.map((k) => (k.id === kit.id ? { ...k, valorVendido: kit.valorVendido } : k)));
+          setMessage(`Preço do ${kit.nome} salvo.`);
+          requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "smooth" }));
+        }}
+        onErro={setMessage}
+      />
+    </div>
+  );
+}
+
+/** Kits na Precificação: custo (modelos + extra), preço, avulso e margem real. Só leitura. */
+function KitsPrecificacao({
+  kits,
+  custosModelos,
+  faixas,
+  canEdit,
+  onKitSalvo,
+  onErro,
+}: {
+  kits: KitPrecificacao[];
+  custosModelos: Record<number, number>;
+  faixas: FaixasMargem;
+  canEdit: boolean;
+  onKitSalvo: (kit: KitPrecificacao) => void;
+  onErro: (mensagem: string) => void;
+}) {
+  const ativos = kits.filter((kit) => kit.ativo);
+  // Preço sendo digitado (simulação até salvar), por kit.
+  const [digitado, setDigitado] = useState<Record<number, string>>({});
+
+  async function salvarPreco(kit: KitPrecificacao) {
+    const texto = (digitado[kit.id] ?? "").trim();
+    if (!texto) return;
+    const valorVendido = parseCurrencyInput(texto);
+    const res = await authFetch(`/api/kits?id=${kit.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ valorVendido }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      onErro(data?.error || "Erro ao salvar o preço do kit.");
+      return;
+    }
+    setDigitado((prev) => {
+      const next = { ...prev };
+      delete next[kit.id];
+      return next;
+    });
+    onKitSalvo(data);
+  }
+  return (
+    <div
+      style={{
+        background: `linear-gradient(135deg, ${COLORS.cardGradientFrom} 0%, ${COLORS.cardGradientTo} 100%)`,
+        borderRadius: 14,
+        boxShadow: COLORS.cardShadow,
+        overflowX: "auto",
+        border: COLORS.cardBorder,
+        padding: 20,
+        marginTop: 20,
+      }}
+    >
+      <div style={{ marginBottom: 16 }}>
+        <h3 style={{ marginBottom: 4 }}>Kits</h3>
+        <div style={{ color: COLORS.grayText, fontSize: 14 }}>
+          Total de kits ativos: {ativos.length} · para criar ou editar, use Cadastros › Kits.
+        </div>
+      </div>
+      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11.5 }}>
+        <thead style={{ background: "rgba(255,255,255,0.35)" }}>
+          <tr>
+            <th style={thStyle}>Kit</th>
+            <th style={thStyle}>Modelos</th>
+            <th style={thStyle}>Custo Total (R$)</th>
+            <th style={thStyle}>Avulso sairia</th>
+            <th style={thStyle}>Lucro sobre a venda</th>
+            <th style={thStyle}>Valor Vendido</th>
+            <th style={thStyle}>Margem real</th>
+          </tr>
+        </thead>
+        <tbody>
+          {ativos.length === 0 ? (
+            <tr>
+              <td colSpan={7} style={{ ...tdStyle, padding: 16 }}>
+                Nenhum kit ativo cadastrado.
+              </td>
+            </tr>
+          ) : (
+            ativos.map((kit, index) => {
+              const componentes = kit.itens.map((item) => ({
+                modeloId: item.modeloId,
+                quantidade: item.quantidade,
+                precoReferencia: item.modelo.valorVendido,
+              }));
+              const custo = custoDoKit({ custoExtra: kit.custoExtra, componentes }, custosModelos);
+              const avulso = precoAvulso(componentes);
+              const texto = (digitado[kit.id] ?? "").trim();
+              const simulando = Boolean(texto);
+              const preco = simulando ? parseCurrencyInput(texto) : kit.valorVendido;
+              const margem = custo != null && preco > 0 ? ((preco - custo) / preco) * 100 : null;
+              return (
+                <tr
+                  key={kit.id}
+                  style={{ background: index % 2 === 0 ? COLORS.tableRowEven : COLORS.tableRowOdd }}
+                >
+                  <td style={{ ...tdStyle, fontWeight: 700 }}>🎁 {kit.nome}</td>
+                  <td style={{ ...tdStyle, textAlign: "left" }}>
+                    {kit.itens.map((item) => `${item.quantidade}x ${item.modelo.nome}`).join(" + ")}
+                    {kit.custoExtra > 0 && (
+                      <div style={{ fontSize: 11, color: COLORS.grayText }}>
+                        + R$ {kit.custoExtra.toFixed(2)} {kit.obsCustoExtra ? `(${kit.obsCustoExtra})` : "de custo extra"}
+                      </div>
+                    )}
+                  </td>
+                  <td style={tdStyle}>
+                    <span style={qtyBadgeStyle}>{custo == null ? "—" : `R$ ${custo.toFixed(2)}`}</span>
+                  </td>
+                  <td style={tdStyle}>
+                    <span style={priceBadgeStyle}>R$ {avulso.toFixed(2)}</span>
+                  </td>
+                  <td style={tdStyle}>
+                    <span style={totalBadgeStyle}>
+                      {custo == null ? "—" : `R$ ${(kit.valorVendido - custo).toFixed(2)}`}
+                    </span>
+                  </td>
+                  <td style={tdStyle}>
+                    {canEdit ? (
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 4 }}>
+                        <span>R$</span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          aria-label={`Preço do ${kit.nome}`}
+                          value={digitado[kit.id] ?? kit.valorVendido.toFixed(2).replace(".", ",")}
+                          onChange={(e) =>
+                            setDigitado((prev) => ({ ...prev, [kit.id]: sanitizeCurrencyInput(e.target.value, 2) }))
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void salvarPreco(kit);
+                          }}
+                          style={{
+                            width: 80,
+                            padding: "4px 6px",
+                            border: "1px solid rgb(167, 117, 75)",
+                            borderRadius: 6,
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void salvarPreco(kit)}
+                          disabled={!simulando}
+                          title="Salvar"
+                          style={{
+                            padding: "4px 8px",
+                            background: simulando ? COLORS.success : COLORS.gray,
+                            color: "white",
+                            border: "none",
+                            borderRadius: 4,
+                            cursor: simulando ? "pointer" : "default",
+                            fontSize: 12,
+                          }}
+                        >
+                          ✓
+                        </button>
+                      </div>
+                    ) : (
+                      <span style={priceBadgeStyle}>R$ {kit.valorVendido.toFixed(2)}</span>
+                    )}
+                  </td>
+                  <td style={tdStyle}>
+                    <div style={{ display: "grid", gap: 4, justifyItems: "center" }}>
+                      <MargemBadge margem={margem} faixa={margem == null ? null : faixaDaMargem(margem, faixas)} />
+                      {preco > 0 && preco > avulso && avulso > 0 && (
+                        <span style={{ fontSize: 11, fontWeight: 600, color: "#b45309", whiteSpace: "nowrap" }}>
+                          ⚠ mais caro que comprar avulso
+                        </span>
+                      )}
+                      {simulando && (
+                        <span style={{ fontSize: 11, color: COLORS.grayText }}>simulação (não salvo)</span>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })
+          )}
+        </tbody>
+      </table>
     </div>
   );
 }
