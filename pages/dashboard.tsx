@@ -2,10 +2,20 @@ import { useEffect, useState } from "react";
 import { formatDateOnly } from "../lib/date";
 import { COLORS } from "../styles/theme";
 import { authFetch } from "../lib/apiClient";
+import DateInput from "../components/DateInput";
+import {
+  AReceberRow,
+  AReceberTable,
+  ConfirmarPagamentoModal,
+} from "../components/vendas/ConfirmarPagamento";
+import { useAuth } from "../context";
+import { diffDays, todayDay } from "../lib/relatorios";
 import {
   summarizeVendas,
   summarizeByProduct,
   isCanceledStatus,
+  getPaymentGroup,
+  getSaleRevenue,
 } from "../lib/vendas";
 
 type Venda = {
@@ -224,6 +234,8 @@ function KpiCard({
 
 export default function Dashboard() {
   const hoje = new Date();
+  const { canEdit } = useAuth();
+  const [confirmando, setConfirmando] = useState<AReceberRow | null>(null);
   const [vendas, setVendas] = useState<Venda[]>([]);
   const [netWithdrawalPercent, setNetWithdrawalPercent] = useState(35);
   const [paymentMethods, setPaymentMethods] = useState<Parameter[]>([]);
@@ -384,6 +396,29 @@ export default function Dashboard() {
 
   const vendasRecentes = vendas.slice(0, 5);
 
+  // ---------- A receber (todo o histórico, da mais antiga para a mais nova) ----------
+  const today = todayDay();
+  const aReceber: AReceberRow[] = vendas
+    .filter(
+      (venda) =>
+        !isCanceledStatus(venda.status) &&
+        getPaymentGroup(venda.formaPagamento, paymentMethods) === "a_receber",
+    )
+    .map((venda) => {
+      const dia = venda.dataVenda?.slice(0, 10) ?? "";
+      return {
+        id: venda.id,
+        dia,
+        cliente: venda.cliente,
+        formaPagamento: venda.formaPagamento,
+        status: venda.status,
+        valor: getSaleRevenue(venda),
+        diasEmAberto: /^\d{4}-\d{2}-\d{2}$/.test(dia) ? Math.max(diffDays(dia, today), 0) : 0,
+      };
+    })
+    .sort((a, b) => b.diasEmAberto - a.diasEmAberto);
+  const totalAReceber = aReceber.reduce((sum, row) => sum + row.valor, 0);
+
   return (
     <div>
       <h2 style={{ marginBottom: 6, color: COLORS.primaryDark }}>Dashboard</h2>
@@ -451,20 +486,18 @@ export default function Dashboard() {
           <>
             <label style={{ display: "grid", gap: 6, fontWeight: 600 }}>
               De
-              <input
-                type="date"
+              <DateInput
                 value={periodFrom}
-                onChange={(e) => setPeriodFrom(e.target.value)}
-                style={inputStyle}
+                onChange={setPeriodFrom}
+                style={{ ...inputStyle, width: 150 }}
               />
             </label>
             <label style={{ display: "grid", gap: 6, fontWeight: 600 }}>
               Até
-              <input
-                type="date"
+              <DateInput
                 value={periodTo}
-                onChange={(e) => setPeriodTo(e.target.value)}
-                style={inputStyle}
+                onChange={setPeriodTo}
+                style={{ ...inputStyle, width: 150 }}
               />
             </label>
           </>
@@ -548,6 +581,34 @@ export default function Dashboard() {
           registrado (modelo não encontrado). Eles ficam fora do custo e da
           margem.
         </div>
+      )}
+
+      {/* ---------- A receber ---------- */}
+      {aReceber.length > 0 && (
+        <section style={{ marginTop: 28 }}>
+          <h3 style={{ marginBottom: 4, color: COLORS.primaryDark }}>
+            A receber em aberto · {formatCurrency(totalAReceber)}
+          </h3>
+          <p style={{ margin: "0 0 10px", ...hintStyle }}>
+            {aReceber.length} {aReceber.length === 1 ? "venda" : "vendas"} de
+            qualquer mês, da mais antiga para a mais nova.
+            {canEdit && " Confirme o pagamento para mudar a forma e o status juntos."}
+          </p>
+          <AReceberTable rows={aReceber} canEdit={canEdit} onConfirm={setConfirmando} />
+        </section>
+      )}
+
+      {confirmando && (
+        <ConfirmarPagamentoModal<Venda>
+          row={confirmando}
+          paymentMethods={paymentMethods}
+          saleStatuses={saleStatuses}
+          onClose={() => setConfirmando(null)}
+          onConfirmed={(updated) => {
+            setVendas((list) => list.map((v) => (v.id === updated.id ? updated : v)));
+            setConfirmando(null);
+          }}
+        />
       )}
 
       {/* ---------- Resumo financeiro ---------- */}
