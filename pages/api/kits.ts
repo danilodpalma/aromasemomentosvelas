@@ -95,6 +95,18 @@ export default withApiErrorHandling(async function handler(
   if ((req.method === "PATCH" || req.method === "PUT") && id) {
     const existente = await prisma.kit.findUnique({ where: { id } });
     if (!existente) return res.status(404).json({ error: "Kit não encontrado." });
+
+    // Só o preço (tela de Precificação): não mexe nos modelos do kit.
+    const campos = Object.keys(req.body ?? {});
+    if (req.method === "PATCH" && campos.length === 1 && campos[0] === "valorVendido") {
+      const valorVendido = Number(req.body.valorVendido);
+      if (!Number.isFinite(valorVendido) || valorVendido <= 0) {
+        throw new HttpError(400, "Informe um preço de venda maior que zero.");
+      }
+      const kit = await prisma.kit.update({ where: { id }, data: { valorVendido }, include: includeItens });
+      return res.status(200).json(kit);
+    }
+
     const { dados, itens } = await dadosDoBody(req.body);
     await garantirNomeUnico(dados.nome, id);
     const kit = await prisma.$transaction(async (tx) => {
