@@ -7,6 +7,7 @@ import { authFetch } from "../../lib/apiClient";
 import { COLORS } from "../../styles/theme";
 import {
   buildBase,
+  ComposicaoKit,
   filterBase,
   ModeloRelatorio,
   monthsBetween,
@@ -26,6 +27,7 @@ import {
   labelStyle,
 } from "../../components/relatorios/ui";
 import ProdutosTab from "../../components/relatorios/ProdutosTab";
+import KitsTab from "../../components/relatorios/KitsTab";
 import MesAMesTab from "../../components/relatorios/MesAMesTab";
 import ClientesTab from "../../components/relatorios/ClientesTab";
 import PagamentosTab from "../../components/relatorios/PagamentosTab";
@@ -40,6 +42,7 @@ import { useAuth } from "../../context";
 
 const TABS = [
   { key: "produtos", label: "Produtos" },
+  { key: "kits", label: "Kits" },
   { key: "mes-a-mes", label: "Mês a mês" },
   { key: "clientes", label: "Clientes" },
   { key: "pagamentos", label: "Pagamentos" },
@@ -63,6 +66,7 @@ export default function RelatoriosVendas() {
   const [saleStatuses, setSaleStatuses] = useState<{ name: string }[]>([]);
   const [confirmando, setConfirmando] = useState<AReceberRow | null>(null);
   const [modelos, setModelos] = useState<ModeloRelatorio[]>([]);
+  const [composicoesKits, setComposicoesKits] = useState<ComposicaoKit[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
 
@@ -80,6 +84,22 @@ export default function RelatoriosVendas() {
       scroll: false,
     });
   }
+
+  // Composição atual dos kits (para contar quantos kits saíram em cada venda).
+  useEffect(() => {
+    authFetch("/api/kits")
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok || !Array.isArray(data?.kits)) return;
+        setComposicoesKits(
+          data.kits.map((kit: { nome: string; itens: { quantidade: number; modelo: { nome: string } }[] }) => ({
+            kit: kit.nome,
+            itens: kit.itens.map((i) => ({ produto: i.modelo.nome, quantidade: i.quantidade })),
+          })),
+        );
+      })
+      .catch((error) => console.error("Falha ao carregar kits:", error));
+  }, []);
 
   useEffect(() => {
     async function load() {
@@ -333,6 +353,14 @@ export default function RelatoriosVendas() {
         <>
           {tab === "produtos" && (
             <ProdutosTab itens={filtrado.itens} periodoLabel={periodo.label} fileSuffix={fileSuffix} />
+          )}
+          {tab === "kits" && (
+            <KitsTab
+              itens={filtrado.itens}
+              composicoes={composicoesKits}
+              periodoLabel={periodo.label}
+              fileSuffix={fileSuffix}
+            />
           )}
           {tab === "mes-a-mes" && (
             <MesAMesTab

@@ -3,6 +3,8 @@ import { prisma } from "../../lib/prisma";
 import { withApiErrorHandling } from "../../lib/api";
 import { requireDataAccess } from "../../lib/auth";
 import { calcularCustoModelo } from "../../lib/custos";
+import { chaveNome } from "../../lib/clientes";
+import { resolverClienteDaVenda } from "../../lib/clientesDb";
 
 /**
  * Custo total de fabricação de 1 unidade de cada modelo, com os preços de
@@ -81,6 +83,9 @@ export default withApiErrorHandling(async function handler(
         quantidade: Number(item.quantidade || 0),
         precoUnitario: Number(item.precoUnitario || 0),
         observacao: item.observacao ?? "",
+        kitNome: item.kitNome ? String(item.kitNome) : null,
+        // Custo extra do kit (caixa, fita...) somado ao custo deste item.
+        custoExtraUnitario: Math.max(Number(item.custoExtraUnitario || 0), 0),
       }));
 
     if (normalizedItems.length === 0) {
@@ -100,11 +105,17 @@ export default withApiErrorHandling(async function handler(
     const custos = await custosAtuaisPorModelo(
       normalizedItems.map((item) => item.modeloVela),
     );
+    // Liga ao cadastro (cria a cliente se o nome ainda não existir).
+    const clienteCadastro = await resolverClienteDaVenda(prisma, {
+      clienteId: req.body.clienteId,
+      nome: cliente,
+    });
 
     const venda = await prisma.venda.create({
       data: {
         dataVenda: new Date(dataVenda || new Date()),
-        cliente,
+        cliente: clienteCadastro.nome,
+        clienteId: clienteCadastro.id,
         modeloVela: firstItem.modeloVela,
         quantidade: normalizedItems.reduce(
           (sum, item) => sum + item.quantidade,
@@ -125,7 +136,11 @@ export default withApiErrorHandling(async function handler(
             quantidade: item.quantidade,
             precoUnitario: item.precoUnitario,
             total: item.quantidade * item.precoUnitario,
-            custoUnitario: custos.get(item.modeloVela) ?? null,
+            custoUnitario: (() => {
+              const custo = custos.get(item.modeloVela);
+              return custo == null ? null : custo + item.custoExtraUnitario;
+            })(),
+            kitNome: item.kitNome,
             observacao: item.observacao ?? "",
           })),
         },
@@ -175,6 +190,9 @@ export default withApiErrorHandling(async function handler(
         quantidade: Number(item.quantidade || 0),
         precoUnitario: Number(item.precoUnitario || 0),
         observacao: item.observacao ?? "",
+        kitNome: item.kitNome ? String(item.kitNome) : null,
+        // Custo extra do kit (caixa, fita...) somado ao custo deste item.
+        custoExtraUnitario: Math.max(Number(item.custoExtraUnitario || 0), 0),
       }));
 
     const subtotal =
@@ -197,24 +215,42 @@ export default withApiErrorHandling(async function handler(
 
     // Itens que já existiam mantêm o custo congelado na venda original; só
     // produtos novos/trocados recebem o custo de hoje.
+    // Chave por modelo + kit: o mesmo modelo avulso e dentro de um kit tem
+    // custos diferentes (o do kit inclui o custo extra).
+    const custoKey = (modelo: string, kit: string | null) => `${modelo}|${kit ?? ""}`;
     const custoAnterior = new Map<string, number>();
     for (const item of existing.itens) {
-      if (item.custoUnitario != null && !custoAnterior.has(item.modeloVela)) {
-        custoAnterior.set(item.modeloVela, item.custoUnitario);
+      const key = custoKey(item.modeloVela, item.kitNome);
+      if (item.custoUnitario != null && !custoAnterior.has(key)) {
+        custoAnterior.set(key, item.custoUnitario);
       }
     }
     const custosHoje = await custosAtuaisPorModelo(
       normalizedItems
-        .map((item) => item.modeloVela)
-        .filter((nome) => !custoAnterior.has(nome)),
+        .filter((item) => !custoAnterior.has(custoKey(item.modeloVela, item.kitNome)))
+        .map((item) => item.modeloVela),
     );
 
     // Escrita aninhada: apagar e recriar os itens roda numa única transação.
+    // Só mexe no cadastro se a cliente foi escolhida na lista ou o nome mudou;
+    // editar uma venda antiga sem trocar o nome não cria cliente.
+    const trocouCliente =
+      (req.body.clienteId != null &&
+        Number(req.body.clienteId) !== existing.clienteId) ||
+      (cliente != null && chaveNome(cliente) !== chaveNome(existing.cliente));
+    const clienteCadastro = trocouCliente
+      ? await resolverClienteDaVenda(prisma, {
+          clienteId: req.body.clienteId,
+          nome: cliente ?? existing.cliente,
+        })
+      : null;
+
     const updated = await prisma.venda.update({
       where: { id },
       data: {
         dataVenda: dataVenda ? new Date(dataVenda) : existing.dataVenda,
-        cliente: cliente ?? existing.cliente,
+        cliente: clienteCadastro?.nome ?? cliente ?? existing.cliente,
+        clienteId: clienteCadastro ? clienteCadastro.id : existing.clienteId,
         modeloVela: firstItem.modeloVela,
         quantidade:
           normalizedItems.reduce((sum, item) => sum + item.quantidade, 0) ||
@@ -235,10 +271,13 @@ export default withApiErrorHandling(async function handler(
             quantidade: item.quantidade,
             precoUnitario: item.precoUnitario,
             total: item.quantidade * item.precoUnitario,
-            custoUnitario:
-              custoAnterior.get(item.modeloVela) ??
-              custosHoje.get(item.modeloVela) ??
-              null,
+            custoUnitario: (() => {
+              const anterior = custoAnterior.get(custoKey(item.modeloVela, item.kitNome));
+              if (anterior != null) return anterior;
+              const hoje = custosHoje.get(item.modeloVela);
+              return hoje == null ? null : hoje + item.custoExtraUnitario;
+            })(),
+            kitNome: item.kitNome,
             observacao: item.observacao ?? "",
           })),
         },

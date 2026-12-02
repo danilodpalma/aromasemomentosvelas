@@ -6,12 +6,26 @@ import {
   sanitizeCurrencyInput,
 } from "../../lib/currency";
 import { COLORS } from "../../styles/theme";
+import { chaveNome } from "../../lib/clientes";
 
 export type VendaItemForm = {
   modeloVela: string;
   quantidade: string;
   precoUnitario: string;
   observacao: string;
+  /** Linha de kit (ainda não separada nos modelos): id do kit escolhido. */
+  kitId?: string;
+  /** Item que veio de um kit numa venda já salva. */
+  kitNome?: string | null;
+};
+
+export type KitOpcao = {
+  id: number;
+  nome: string;
+  ativo: boolean;
+  valorVendido: number;
+  custoExtra: number;
+  itens: { quantidade: number; modelo: { id: number; nome: string; valorVendido: number } }[];
 };
 
 export type VendaFormState = {
@@ -28,6 +42,7 @@ export type VendaFormState = {
 };
 
 type Modelo = { id: number; nome: string };
+export type ClienteOpcao = { id: number; nome: string; origem?: string | null };
 type Parameter = { id: number; name: string; category: string };
 
 type Props = {
@@ -36,6 +51,8 @@ type Props = {
   form: VendaFormState;
   setForm: React.Dispatch<React.SetStateAction<VendaFormState>>;
   modelos: Modelo[];
+  clientes: ClienteOpcao[];
+  kits: KitOpcao[];
   paymentMethods: Parameter[];
   saleStatuses: Parameter[];
   dataVendaInputRef: RefObject<HTMLInputElement>;
@@ -50,6 +67,8 @@ export default function VendaForm({
   form,
   setForm,
   modelos,
+  clientes,
+  kits,
   paymentMethods,
   saleStatuses,
   dataVendaInputRef,
@@ -65,6 +84,10 @@ export default function VendaForm({
   const descontoPedido = Number(parseCurrencyInput(form.desconto || "0"));
   const fretePedido = Number(parseCurrencyInput(form.frete || "0"));
   const totalPedido = Math.max(subtotalPedido - descontoPedido, 0) + fretePedido;
+  const clienteDigitada = chaveNome(form.cliente);
+  const clienteCadastrada = clientes.find(
+    (cliente) => chaveNome(cliente.nome) === clienteDigitada,
+  );
 
   return (
     <div
@@ -142,6 +165,8 @@ export default function VendaForm({
             Cliente
             <input
               required
+              list="clientes-cadastradas"
+              autoComplete="off"
               disabled={formMode === "idle"}
               value={form.cliente}
               onChange={(e) =>
@@ -158,6 +183,30 @@ export default function VendaForm({
                 textAlign: "left",
               }}
             />
+            <datalist id="clientes-cadastradas">
+              {clientes.map((cliente) => (
+                <option key={cliente.id} value={cliente.nome}>
+                  {cliente.origem ?? ""}
+                </option>
+              ))}
+            </datalist>
+            {/* Na edição de venda antiga, sem trocar o nome, nada é cadastrado:
+                por isso o aviso de "cliente nova" só aparece em venda nova. */}
+            {clienteDigitada &&
+              (formMode === "new" || (formMode === "edit" && clienteCadastrada)) && (
+              <span
+                style={{
+                  display: "block",
+                  marginTop: 4,
+                  fontSize: 12,
+                  color: clienteCadastrada ? COLORS.grayText : COLORS.primaryDark,
+                }}
+              >
+                {clienteCadastrada
+                  ? `✓ Cliente cadastrada${clienteCadastrada.origem ? ` · ${clienteCadastrada.origem}` : ""}`
+                  : "Cliente nova: será cadastrada ao salvar a venda"}
+              </span>
+            )}
           </label>
         </div>
 
@@ -256,17 +305,31 @@ export default function VendaForm({
                 <select
                   required={formMode !== "idle"}
                   disabled={formMode === "idle"}
-                  value={item.modeloVela}
-                  onChange={(e) =>
+                  value={item.kitId ? `kit:${item.kitId}` : item.modeloVela}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    const kit = value.startsWith("kit:")
+                      ? kits.find((k) => String(k.id) === value.slice(4))
+                      : undefined;
                     setForm((prev) => ({
                       ...prev,
                       itens: prev.itens.map((row, rowIndex) =>
-                        rowIndex === index
-                          ? { ...row, modeloVela: e.target.value }
-                          : row,
+                        rowIndex !== index
+                          ? row
+                          : kit
+                            ? {
+                                ...row,
+                                modeloVela: "",
+                                kitId: String(kit.id),
+                                kitNome: kit.nome,
+                                // Preço do kit já preenchido (dá para alterar).
+                                precoUnitario: formatCurrencyInput(kit.valorVendido, 2),
+                                quantidade: row.quantidade || "1",
+                              }
+                            : { ...row, modeloVela: value, kitId: undefined, kitNome: null },
                       ),
-                    }))
-                  }
+                    }));
+                  }}
                   style={{
                     width: "100%",
                     marginTop: 6,
@@ -278,12 +341,39 @@ export default function VendaForm({
                   }}
                 >
                   <option value="">Escolha</option>
-                  {modelos.map((modelo) => (
-                    <option key={modelo.id} value={modelo.nome}>
-                      {modelo.nome}
-                    </option>
-                  ))}
+                  <optgroup label="Modelos">
+                    {modelos.map((modelo) => (
+                      <option key={modelo.id} value={modelo.nome}>
+                        {modelo.nome}
+                      </option>
+                    ))}
+                  </optgroup>
+                  {kits.some((kit) => kit.ativo || String(kit.id) === item.kitId) && (
+                    <optgroup label="Kits">
+                      {kits
+                        .filter((kit) => kit.ativo || String(kit.id) === item.kitId)
+                        .map((kit) => (
+                          <option key={`kit-${kit.id}`} value={`kit:${kit.id}`}>
+                            🎁 {kit.nome}
+                          </option>
+                        ))}
+                    </optgroup>
+                  )}
                 </select>
+                {item.kitId ? (
+                  <span style={{ display: "block", marginTop: 4, fontSize: 12, color: COLORS.grayText }}>
+                    {(() => {
+                      const kit = kits.find((k) => String(k.id) === item.kitId);
+                      return kit
+                        ? `Ao salvar vira: ${kit.itens.map((i) => `${i.quantidade}x ${i.modelo.nome}`).join(" + ")}`
+                        : "";
+                    })()}
+                  </span>
+                ) : item.kitNome ? (
+                  <span style={{ display: "block", marginTop: 4, fontSize: 12, color: COLORS.grayText }}>
+                    🎁 Parte do {item.kitNome}
+                  </span>
+                ) : null}
               </label>
 
               <label style={{ display: "block" }}>

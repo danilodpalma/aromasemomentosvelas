@@ -3,8 +3,14 @@ import { formatCurrencyInput, parseCurrencyInput } from "../lib/currency";
 import { useAuth } from "../context";
 import { authFetch } from "../lib/apiClient";
 import { ordenarPorDataVenda } from "../lib/vendas";
+import { chaveNome } from "../lib/clientes";
 import { COLORS } from "../styles/theme";
-import VendaForm, { VendaFormState } from "../components/vendas/VendaForm";
+import VendaForm, {
+  ClienteOpcao,
+  KitOpcao,
+  VendaFormState,
+} from "../components/vendas/VendaForm";
+import { explodirKit } from "../lib/kits";
 import VendaTable, { VendaFilters } from "../components/vendas/VendaTable";
 
 type Venda = {
@@ -29,6 +35,7 @@ type Venda = {
     precoUnitario: number;
     total: number;
     observacao?: string;
+    kitNome?: string | null;
   }>;
 };
 
@@ -67,6 +74,8 @@ export default function Vendas() {
   const { canEdit, canDelete } = useAuth();
   const [vendas, setVendas] = useState<Venda[]>([]);
   const [modelos, setModelos] = useState<Modelo[]>([]);
+  const [clientes, setClientes] = useState<ClienteOpcao[]>([]);
+  const [kits, setKits] = useState<KitOpcao[]>([]);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [formMode, setFormMode] = useState<"idle" | "new" | "edit">("idle");
   const [filters, setFilters] = useState<VendaFilters>({
@@ -102,6 +111,28 @@ export default function Vendas() {
     setMessage(text);
     setMessageKind(kind);
   }
+
+  // Lista do cadastro para sugerir no campo Cliente (falha aqui não bloqueia a tela).
+  async function loadClientes() {
+    try {
+      const res = await authFetch("/api/clientes");
+      const data = await res.json();
+      if (res.ok && Array.isArray(data)) setClientes(data as ClienteOpcao[]);
+    } catch (error) {
+      console.error("Falha ao carregar clientes:", error);
+    }
+  }
+
+  useEffect(() => {
+    void loadClientes();
+    // Kits para o campo Produto (falha aqui não bloqueia a tela).
+    authFetch("/api/kits")
+      .then(async (res) => {
+        const data = await res.json();
+        if (res.ok && Array.isArray(data?.kits)) setKits(data.kits as KitOpcao[]);
+      })
+      .catch((error) => console.error("Falha ao carregar kits:", error));
+  }, []);
 
   useEffect(() => {
     async function load() {
@@ -228,6 +259,7 @@ export default function Vendas() {
             quantidade: item.quantidade.toString(),
             precoUnitario: formatCurrencyInput(item.precoUnitario, 2),
             observacao: item.observacao ?? "",
+            kitNome: item.kitNome ?? null,
           }))
         : [
             {
@@ -281,7 +313,7 @@ export default function Vendas() {
     if (formMode === "idle") return;
 
     const itemRows = form.itens.filter(
-      (item) => item.modeloVela && Number(item.quantidade || 0) > 0,
+      (item) => (item.modeloVela || item.kitId) && Number(item.quantidade || 0) > 0,
     );
 
     if (itemRows.length === 0) {
@@ -295,12 +327,44 @@ export default function Vendas() {
     const method = editingId ? "PATCH" : "POST";
     const url = editingId ? `/api/vendas?id=${editingId}` : "/api/vendas";
 
-    const normalizedItens = itemRows.map((item) => ({
-      modeloVela: item.modeloVela,
-      quantidade: Number(item.quantidade || 0),
-      precoUnitario: parseCurrencyInput(item.precoUnitario || "0"),
-      observacao: item.observacao || "",
-    }));
+    // Linhas de kit são separadas nos modelos do kit (preço dividido entre eles).
+    const kitAusente = itemRows.find(
+      (item) => item.kitId && !kits.some((kit) => String(kit.id) === item.kitId),
+    );
+    if (kitAusente) {
+      showMessage("Um dos kits escolhidos não existe mais. Escolha de novo.", "error");
+      return;
+    }
+    const normalizedItens = itemRows.flatMap((item) => {
+      const quantidade = Number(item.quantidade || 0);
+      const precoUnitario = parseCurrencyInput(item.precoUnitario || "0");
+      const kit = item.kitId ? kits.find((k) => String(k.id) === item.kitId) : undefined;
+      if (kit) {
+        return explodirKit(
+          {
+            nome: kit.nome,
+            custoExtra: kit.custoExtra,
+            componentes: kit.itens.map((i) => ({
+              modeloId: i.modelo.id,
+              modeloNome: i.modelo.nome,
+              quantidade: i.quantidade,
+              precoReferencia: i.modelo.valorVendido,
+            })),
+          },
+          quantidade,
+          precoUnitario,
+        ).map((parte) => ({ ...parte, observacao: item.observacao || "" }));
+      }
+      return [
+        {
+          modeloVela: item.modeloVela,
+          quantidade,
+          precoUnitario,
+          observacao: item.observacao || "",
+          kitNome: item.kitNome ?? null,
+        },
+      ];
+    });
 
     const firstItem = normalizedItens[0];
     const subtotalPedido = normalizedItens.reduce(
@@ -311,9 +375,14 @@ export default function Vendas() {
     const freteValor = Number(parseCurrencyInput(form.frete || "0"));
     const totalPedido = Math.max(subtotalPedido - descontoValor, 0) + freteValor;
 
+    const clienteCadastro = clientes.find(
+      (cliente) => chaveNome(cliente.nome) === chaveNome(form.cliente),
+    );
+
     const payload = {
       dataVenda: form.dataVenda,
       cliente: form.cliente,
+      clienteId: clienteCadastro?.id,
       modeloVela: firstItem.modeloVela,
       quantidade: normalizedItens.reduce(
         (sum, item) => sum + item.quantidade,
@@ -348,6 +417,8 @@ export default function Vendas() {
       } else {
         setVendas((prev) => [saved, ...(Array.isArray(prev) ? prev : [])]);
       }
+      // A venda pode ter cadastrado uma cliente nova.
+      void loadClientes();
       resetForm();
       showMessage(
         editingId
@@ -442,6 +513,8 @@ export default function Vendas() {
             form={form}
             setForm={setForm}
             modelos={modelos}
+            clientes={clientes}
+            kits={kits}
             paymentMethods={paymentMethods}
             saleStatuses={saleStatuses}
             dataVendaInputRef={dataVendaInputRef}

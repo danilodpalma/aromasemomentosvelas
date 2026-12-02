@@ -74,8 +74,8 @@ export default function Home() {
             color: "#ffffff",
           }}
         >
-          <h3>Cálculo</h3>
-          <p>Calcule custos e preços finais dos modelos.</p>
+          <h3>Precificação</h3>
+          <p>Custos, preço sugerido e margem de cada produto.</p>
         </Link>
         <Link
           href="/compras"
@@ -107,21 +107,7 @@ export default function Home() {
           <h3>Estoque</h3>
           <p>Acompanhe o saldo e o custo médio dos insumos.</p>
         </Link>
-        <Link
-          href="/producao"
-          style={{
-            padding: 15,
-            borderRadius: 15,
-            background: "rgb(167, 117, 75)",
-            boxShadow: "0 1px 3px rgba(15, 23, 42, 0.08)",
-            textAlign: "center",
-            textDecoration: "none",
-            color: "#ffffff",
-          }}
-        >
-          <h3>Produção</h3>
-          <p>Acompanhe a produção diária e semanal.</p>
-        </Link>
+        {/* Produção: oculta até a tela ser construída. */}
         <Link
           href="/vendas"
           style={{
