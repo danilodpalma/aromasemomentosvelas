@@ -83,6 +83,9 @@ export default withApiErrorHandling(async function handler(
         quantidade: Number(item.quantidade || 0),
         precoUnitario: Number(item.precoUnitario || 0),
         observacao: item.observacao ?? "",
+        kitNome: item.kitNome ? String(item.kitNome) : null,
+        // Custo extra do kit (caixa, fita...) somado ao custo deste item.
+        custoExtraUnitario: Math.max(Number(item.custoExtraUnitario || 0), 0),
       }));
 
     if (normalizedItems.length === 0) {
@@ -133,7 +136,11 @@ export default withApiErrorHandling(async function handler(
             quantidade: item.quantidade,
             precoUnitario: item.precoUnitario,
             total: item.quantidade * item.precoUnitario,
-            custoUnitario: custos.get(item.modeloVela) ?? null,
+            custoUnitario: (() => {
+              const custo = custos.get(item.modeloVela);
+              return custo == null ? null : custo + item.custoExtraUnitario;
+            })(),
+            kitNome: item.kitNome,
             observacao: item.observacao ?? "",
           })),
         },
@@ -183,6 +190,9 @@ export default withApiErrorHandling(async function handler(
         quantidade: Number(item.quantidade || 0),
         precoUnitario: Number(item.precoUnitario || 0),
         observacao: item.observacao ?? "",
+        kitNome: item.kitNome ? String(item.kitNome) : null,
+        // Custo extra do kit (caixa, fita...) somado ao custo deste item.
+        custoExtraUnitario: Math.max(Number(item.custoExtraUnitario || 0), 0),
       }));
 
     const subtotal =
@@ -205,16 +215,20 @@ export default withApiErrorHandling(async function handler(
 
     // Itens que já existiam mantêm o custo congelado na venda original; só
     // produtos novos/trocados recebem o custo de hoje.
+    // Chave por modelo + kit: o mesmo modelo avulso e dentro de um kit tem
+    // custos diferentes (o do kit inclui o custo extra).
+    const custoKey = (modelo: string, kit: string | null) => `${modelo}|${kit ?? ""}`;
     const custoAnterior = new Map<string, number>();
     for (const item of existing.itens) {
-      if (item.custoUnitario != null && !custoAnterior.has(item.modeloVela)) {
-        custoAnterior.set(item.modeloVela, item.custoUnitario);
+      const key = custoKey(item.modeloVela, item.kitNome);
+      if (item.custoUnitario != null && !custoAnterior.has(key)) {
+        custoAnterior.set(key, item.custoUnitario);
       }
     }
     const custosHoje = await custosAtuaisPorModelo(
       normalizedItems
-        .map((item) => item.modeloVela)
-        .filter((nome) => !custoAnterior.has(nome)),
+        .filter((item) => !custoAnterior.has(custoKey(item.modeloVela, item.kitNome)))
+        .map((item) => item.modeloVela),
     );
 
     // Escrita aninhada: apagar e recriar os itens roda numa única transação.
@@ -257,10 +271,13 @@ export default withApiErrorHandling(async function handler(
             quantidade: item.quantidade,
             precoUnitario: item.precoUnitario,
             total: item.quantidade * item.precoUnitario,
-            custoUnitario:
-              custoAnterior.get(item.modeloVela) ??
-              custosHoje.get(item.modeloVela) ??
-              null,
+            custoUnitario: (() => {
+              const anterior = custoAnterior.get(custoKey(item.modeloVela, item.kitNome));
+              if (anterior != null) return anterior;
+              const hoje = custosHoje.get(item.modeloVela);
+              return hoje == null ? null : hoje + item.custoExtraUnitario;
+            })(),
+            kitNome: item.kitNome,
             observacao: item.observacao ?? "",
           })),
         },

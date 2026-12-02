@@ -23,6 +23,7 @@ type Venda = {
     precoUnitario: number;
     total: number;
     observacao?: string;
+    kitNome?: string | null;
   }>;
 };
 
@@ -350,7 +351,12 @@ export default function VendaTable({
                         </td>
                       </>
                     )}
-                    <td style={itemCellStyle}>{item.modeloVela}</td>
+                    <td style={itemCellStyle}>
+                      {item.modeloVela}
+                      {"kitNome" in item && item.kitNome && (
+                        <div style={{ fontSize: 11, color: COLORS.grayText }}>🎁 {item.kitNome}</div>
+                      )}
+                    </td>
                     <td style={{ ...itemCellStyle, width: 44 }}>
                       <span
                         style={{
