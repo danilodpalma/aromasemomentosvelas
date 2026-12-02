@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "../context";
 import { authFetch } from "../lib/apiClient";
 import { COLORS } from "../styles/theme";
+import MetasFaturamento from "../components/parametros/MetasFaturamento";
 import {
   PAYMENT_GROUPS,
   inferPaymentGroup,
@@ -760,6 +761,8 @@ export default function Parametros() {
             {renderMarginBands()}
           </div>
         </div>
+
+        <MetasFaturamento canEdit={canEdit} onMensagem={setMessage} />
       </div>
     </div>
   );

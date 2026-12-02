@@ -7,6 +7,8 @@
     "start": "next start",
     "start:remote": "next start -H 0.0.0.0 -p 3000",
     "lint": "next lint",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "prisma": "prisma",
     "db:push:prod": "node scripts/db-push-producao.js",
     "db:copiar-producao": "node scripts/copiar-producao-para-dev.js",
@@ -31,6 +33,10 @@
     "@types/react": "18.3.4",
     "@types/react-dom": "18.3.0",
     "prisma": "^5.15.0",
-    "typescript": "5.5.4"
+    "typescript": "5.5.4",
+    "vitest": "2.1.9"
+  },
+  "overrides": {
+    "rollup": "npm:@rollup/wasm-node@4.40.0"
   }
 }
