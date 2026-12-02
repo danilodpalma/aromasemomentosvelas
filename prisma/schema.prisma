@@ -105,6 +105,26 @@ model Venda {
   observacao     String?
   createdAt      DateTime   @default(now())
   itens          VendaItem[]
+  // Cliente do cadastro (vendas a partir da criação do cadastro). O campo
+  // `cliente` continua guardando o nome, usado por relatórios e vendas antigas.
+  clienteId      Int?
+  clienteCadastro Cliente?  @relation(fields: [clienteId], references: [id])
+
+  @@index([clienteId])
+}
+
+model Cliente {
+  id         Int      @id @default(autoincrement())
+  nome       String
+  whatsapp   String?
+  instagram  String?
+  endereco   String?
+  // Onde conheceu / de onde veio (feira, espaço parceiro, Instagram...).
+  origem     String?
+  observacao String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  vendas     Venda[]
 }
 
 model VendaItem {

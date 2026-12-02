@@ -6,6 +6,7 @@ import {
   sanitizeCurrencyInput,
 } from "../../lib/currency";
 import { COLORS } from "../../styles/theme";
+import { chaveNome } from "../../lib/clientes";
 
 export type VendaItemForm = {
   modeloVela: string;
@@ -28,6 +29,7 @@ export type VendaFormState = {
 };
 
 type Modelo = { id: number; nome: string };
+export type ClienteOpcao = { id: number; nome: string; origem?: string | null };
 type Parameter = { id: number; name: string; category: string };
 
 type Props = {
@@ -36,6 +38,7 @@ type Props = {
   form: VendaFormState;
   setForm: React.Dispatch<React.SetStateAction<VendaFormState>>;
   modelos: Modelo[];
+  clientes: ClienteOpcao[];
   paymentMethods: Parameter[];
   saleStatuses: Parameter[];
   dataVendaInputRef: RefObject<HTMLInputElement>;
@@ -50,6 +53,7 @@ export default function VendaForm({
   form,
   setForm,
   modelos,
+  clientes,
   paymentMethods,
   saleStatuses,
   dataVendaInputRef,
@@ -65,6 +69,10 @@ export default function VendaForm({
   const descontoPedido = Number(parseCurrencyInput(form.desconto || "0"));
   const fretePedido = Number(parseCurrencyInput(form.frete || "0"));
   const totalPedido = Math.max(subtotalPedido - descontoPedido, 0) + fretePedido;
+  const clienteDigitada = chaveNome(form.cliente);
+  const clienteCadastrada = clientes.find(
+    (cliente) => chaveNome(cliente.nome) === clienteDigitada,
+  );
 
   return (
     <div
@@ -142,6 +150,8 @@ export default function VendaForm({
             Cliente
             <input
               required
+              list="clientes-cadastradas"
+              autoComplete="off"
               disabled={formMode === "idle"}
               value={form.cliente}
               onChange={(e) =>
@@ -158,6 +168,30 @@ export default function VendaForm({
                 textAlign: "left",
               }}
             />
+            <datalist id="clientes-cadastradas">
+              {clientes.map((cliente) => (
+                <option key={cliente.id} value={cliente.nome}>
+                  {cliente.origem ?? ""}
+                </option>
+              ))}
+            </datalist>
+            {/* Na edição de venda antiga, sem trocar o nome, nada é cadastrado:
+                por isso o aviso de "cliente nova" só aparece em venda nova. */}
+            {clienteDigitada &&
+              (formMode === "new" || (formMode === "edit" && clienteCadastrada)) && (
+              <span
+                style={{
+                  display: "block",
+                  marginTop: 4,
+                  fontSize: 12,
+                  color: clienteCadastrada ? COLORS.grayText : COLORS.primaryDark,
+                }}
+              >
+                {clienteCadastrada
+                  ? `✓ Cliente cadastrada${clienteCadastrada.origem ? ` · ${clienteCadastrada.origem}` : ""}`
+                  : "Cliente nova: será cadastrada ao salvar a venda"}
+              </span>
+            )}
           </label>
         </div>
 
