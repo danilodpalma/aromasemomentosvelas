@@ -28,3 +28,18 @@ select,
 textarea {
   font: inherit;
 }
+
+/* Impressão: esconde cabeçalho, filtros e botões marcados com .no-print */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    background: #fff;
+  }
+
+  table {
+    box-shadow: none !important;
+  }
+}

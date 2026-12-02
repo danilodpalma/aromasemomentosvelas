@@ -1,11 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import Head from "next/head";
 import { useAuth } from "../context";
 import { COLORS } from "../styles/theme";
 
-const menuItems = [
+type MenuLink = { href: string; label: string };
+type MenuItem = MenuLink & { children?: MenuLink[] };
+
+const menuItems: MenuItem[] = [
   { href: "/dashboard", label: "Dashboard" },
   { href: "/insumos", label: "Insumos" },
   { href: "/modelos", label: "Modelos" },
@@ -13,9 +16,138 @@ const menuItems = [
   { href: "/compras", label: "Compras" },
   { href: "/estoque", label: "Estoque" },
   { href: "/producao", label: "Produção" },
-  { href: "/vendas", label: "Vendas" },
+  {
+    href: "/vendas",
+    label: "Vendas",
+    children: [
+      { href: "/vendas", label: "Lançamentos" },
+      { href: "/vendas/relatorios", label: "Relatórios" },
+    ],
+  },
   { href: "/parametros", label: "Parâmetros" },
 ];
+
+/** Todas as páginas do menu (itens e subitens), para montar o título da aba. */
+const allMenuPages: MenuLink[] = menuItems.flatMap((item) =>
+  item.children
+    ? item.children.map((child) => ({
+        href: child.href,
+        label: `${item.label} - ${child.label}`,
+      }))
+    : [item],
+);
+
+function pillStyle(active: boolean): React.CSSProperties {
+  return {
+    textDecoration: "none",
+    color: active ? COLORS.white : COLORS.primaryBorder,
+    fontWeight: active ? 700 : 500,
+    padding: "7px 12px",
+    borderRadius: 999,
+    background: active
+      ? `linear-gradient(135deg, ${COLORS.buttonGradientFrom} 0%, ${COLORS.buttonGradientTo} 100%)`
+      : "transparent",
+  };
+}
+
+/** Item do menu com submenu: abre ao passar o mouse ou ao clicar/tocar. */
+function MenuDropdown({ item, pathname }: { item: MenuItem; pathname: string }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const children = item.children ?? [];
+  const active = children.some((child) => child.href === pathname);
+
+  // Fecha ao trocar de página ou ao clicar fora.
+  useEffect(() => setOpen(false), [pathname]);
+  useEffect(() => {
+    if (!open) return;
+    function handleClick(event: MouseEvent) {
+      if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false);
+    }
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", handleClick);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleClick);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [open]);
+
+  return (
+    <div
+      ref={ref}
+      style={{ position: "relative" }}
+      // Hover só com mouse; no celular o toque abre e tocar fora fecha.
+      onPointerEnter={(e) => e.pointerType === "mouse" && setOpen(true)}
+      onPointerLeave={(e) => e.pointerType === "mouse" && setOpen(false)}
+    >
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+        style={{
+          ...pillStyle(active),
+          border: "none",
+          cursor: "pointer",
+          font: "inherit",
+        }}
+      >
+        {item.label} <span style={{ fontSize: 10 }}>▾</span>
+      </button>
+      {open && (
+        <div
+          role="menu"
+          style={{
+            position: "absolute",
+            top: "100%",
+            left: "50%",
+            transform: "translateX(-50%)",
+            paddingTop: 6,
+            zIndex: 200,
+          }}
+        >
+          <div
+            style={{
+              minWidth: 170,
+              background: COLORS.white,
+              border: COLORS.cardBorder,
+              borderRadius: 12,
+              boxShadow: COLORS.cardShadowLarge,
+              padding: 6,
+              display: "grid",
+              gap: 2,
+            }}
+          >
+            {children.map((child) => {
+              const childActive = child.href === pathname;
+              return (
+                <Link
+                  key={child.href}
+                  href={child.href}
+                  role="menuitem"
+                  style={{
+                    textDecoration: "none",
+                    padding: "8px 12px",
+                    borderRadius: 8,
+                    color: childActive ? COLORS.primaryDark : COLORS.primaryBorder,
+                    fontWeight: childActive ? 700 : 500,
+                    background: childActive ? COLORS.primarySoft : "transparent",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {child.label}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -48,7 +180,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   }
 
   // Descobre qual item do menu corresponde à página aberta no momento
-  const currentMenu = menuItems.find((item) => item.href === router.pathname);
+  const currentMenu = allMenuPages.find((item) => item.href === router.pathname);
 
   // Se encontrar o menu, monta "Aromas e Momentos | Nome". Se não encontrar (ex: home), deixa apenas "Aromas e Momentos"
   const pageTitle = currentMenu
@@ -70,6 +202,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       </Head>
 
       <header
+        className="no-print"
         style={{
           position: "sticky",
           top: 0,
@@ -131,28 +264,23 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               justifyContent: "center",
             }}
           >
-            {menuItems.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                style={{
-                  textDecoration: "none",
-                  color:
-                    router.pathname === item.href
-                      ? COLORS.white
-                      : COLORS.primaryBorder,
-                  fontWeight: router.pathname === item.href ? 700 : 500,
-                  padding: "7px 12px",
-                  borderRadius: 999,
-                  background:
-                    router.pathname === item.href
-                      ? `linear-gradient(135deg, ${COLORS.buttonGradientFrom} 0%, ${COLORS.buttonGradientTo} 100%)`
-                      : "transparent",
-                }}
-              >
-                {item.label}
-              </Link>
-            ))}
+            {menuItems.map((item) =>
+              item.children ? (
+                <MenuDropdown
+                  key={item.href}
+                  item={item}
+                  pathname={router.pathname}
+                />
+              ) : (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  style={pillStyle(router.pathname === item.href)}
+                >
+                  {item.label}
+                </Link>
+              ),
+            )}
             {isAdmin && (
               <Link
                 href="/usuarios"
