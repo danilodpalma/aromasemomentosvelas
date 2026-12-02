@@ -251,10 +251,10 @@ export default function Calculo() {
 
   return (
     <div>
-      <h2>Cálculo</h2>
+      <h2>Precificação</h2>
       <p>
-        Esta aba aplica a fórmula de cálculo dos modelos usando custos de
-        insumos e margem de lucro.
+        Custo de cada modelo a partir dos insumos, preço sugerido pela margem
+        de lucro e o lucro com o preço de venda praticado.
       </p>
 
       {message && (
