@@ -5,17 +5,12 @@ import Head from "next/head";
 import { useAuth } from "../context";
 import { COLORS } from "../styles/theme";
 
-type MenuLink = { href: string; label: string };
+type MenuLink = { href: string; label: string; adminOnly?: boolean };
 type MenuItem = MenuLink & { children?: MenuLink[] };
 
+// Produção (/producao) fica fora do menu até a tela ser construída.
 const menuItems: MenuItem[] = [
   { href: "/dashboard", label: "Dashboard" },
-  { href: "/insumos", label: "Insumos" },
-  { href: "/modelos", label: "Modelos" },
-  { href: "/calculo", label: "Cálculo" },
-  { href: "/compras", label: "Compras" },
-  { href: "/estoque", label: "Estoque" },
-  { href: "/producao", label: "Produção" },
   {
     href: "/vendas",
     label: "Vendas",
@@ -25,8 +20,41 @@ const menuItems: MenuItem[] = [
       { href: "/vendas/relatorios", label: "Relatórios" },
     ],
   },
-  { href: "/parametros", label: "Parâmetros" },
+  {
+    href: "/modelos",
+    label: "Cadastros",
+    children: [
+      { href: "/insumos", label: "Insumos" },
+      { href: "/modelos", label: "Modelos" },
+      { href: "/calculo", label: "Precificação" },
+    ],
+  },
+  {
+    href: "/estoque",
+    label: "Estoque",
+    children: [
+      { href: "/compras", label: "Compras" },
+      { href: "/estoque", label: "Saldo de insumos" },
+    ],
+  },
+  {
+    href: "/parametros",
+    label: "Configurações",
+    children: [
+      { href: "/parametros", label: "Parâmetros" },
+      { href: "/usuarios", label: "Usuários", adminOnly: true },
+    ],
+  },
 ];
+
+/** Remove do menu o que o perfil não pode ver (ex.: Usuários só para admin). */
+function menuDoPerfil(isAdmin: boolean): MenuItem[] {
+  return menuItems.map((item) =>
+    item.children
+      ? { ...item, children: item.children.filter((child) => isAdmin || !child.adminOnly) }
+      : item,
+  );
+}
 
 /** Todas as páginas do menu (itens e subitens), para montar o título da aba. */
 const allMenuPages: MenuLink[] = menuItems.flatMap((item) =>
@@ -42,7 +70,9 @@ function pillStyle(active: boolean): React.CSSProperties {
   return {
     textDecoration: "none",
     color: active ? COLORS.white : COLORS.primaryBorder,
-    fontWeight: active ? 700 : 500,
+    // 600 (e não 500): a fonte do Windows (Segoe UI) não tem peso 500 e
+    // desenhava o menu como texto normal.
+    fontWeight: active ? 700 : 600,
     padding: "7px 12px",
     borderRadius: 999,
     background: active
@@ -89,14 +119,38 @@ function MenuDropdown({ item, pathname }: { item: MenuItem; pathname: string }) 
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen(true)}
+        // Fonte herdada ANTES do estilo do item: "font: inherit" depois dele
+        // apagava o peso da fonte e o texto parecia menor que os outros links.
         style={{
+          fontFamily: "inherit",
+          fontSize: "inherit",
+          lineHeight: "inherit",
           ...pillStyle(active),
           border: "none",
           cursor: "pointer",
-          font: "inherit",
         }}
       >
-        {item.label} <span style={{ fontSize: 10 }}>▾</span>
+        {item.label}
+        {/* Seta desenhada (o caractere ▾ ficava pequeno demais); gira quando abre. */}
+        <svg
+          aria-hidden="true"
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          style={{
+            marginLeft: 6,
+            verticalAlign: "-2px",
+            transition: "transform 0.2s ease",
+            transform: open ? "rotate(180deg)" : "none",
+          }}
+        >
+          <polyline points="6 9 12 15 18 9" />
+        </svg>
       </button>
       {open && (
         <div
@@ -129,13 +183,16 @@ function MenuDropdown({ item, pathname }: { item: MenuItem; pathname: string }) 
                   key={child.href}
                   href={child.href}
                   role="menuitem"
+                  className="menu-subitem"
+                  aria-current={childActive ? "page" : undefined}
                   style={{
                     textDecoration: "none",
                     padding: "8px 12px",
                     borderRadius: 8,
                     color: childActive ? COLORS.primaryDark : COLORS.primaryBorder,
                     fontWeight: childActive ? 700 : 500,
-                    background: childActive ? COLORS.primarySoft : "transparent",
+                    // Sem fundo inline quando inativo: o hover vem do CSS (.menu-subitem).
+                    ...(childActive ? { background: COLORS.primarySoft } : {}),
                     whiteSpace: "nowrap",
                   }}
                 >
@@ -265,43 +322,23 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               justifyContent: "center",
             }}
           >
-            {menuItems.map((item) =>
-              item.children ? (
+            {menuDoPerfil(isAdmin).map((item) =>
+              item.children && item.children.length > 1 ? (
                 <MenuDropdown
-                  key={item.href}
+                  key={item.label}
                   item={item}
                   pathname={router.pathname}
                 />
               ) : (
+                // Grupo com um item só (ex.: Configurações sem Usuários) vira link direto.
                 <Link
-                  key={item.href}
-                  href={item.href}
-                  style={pillStyle(router.pathname === item.href)}
+                  key={item.label}
+                  href={item.children?.[0]?.href ?? item.href}
+                  style={pillStyle(router.pathname === (item.children?.[0]?.href ?? item.href))}
                 >
-                  {item.label}
+                  {item.children?.length === 1 ? item.children[0].label : item.label}
                 </Link>
               ),
-            )}
-            {isAdmin && (
-              <Link
-                href="/usuarios"
-                style={{
-                  textDecoration: "none",
-                  color:
-                    router.pathname === "/usuarios"
-                      ? COLORS.white
-                      : COLORS.primaryBorder,
-                  fontWeight: router.pathname === "/usuarios" ? 700 : 500,
-                  padding: "7px 12px",
-                  borderRadius: 999,
-                  background:
-                    router.pathname === "/usuarios"
-                      ? `linear-gradient(135deg, ${COLORS.buttonGradientFrom} 0%, ${COLORS.buttonGradientTo} 100%)`
-                      : "transparent",
-                }}
-              >
-                Usuários
-              </Link>
             )}
             {isAuthenticated ? (
               <button
