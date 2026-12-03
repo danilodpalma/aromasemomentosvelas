@@ -5,6 +5,7 @@ import { requireDataAccess } from "../../lib/auth";
 import { calcularCustoModelo } from "../../lib/custos";
 import { chaveNome } from "../../lib/clientes";
 import { resolverClienteDaVenda } from "../../lib/clientesDb";
+import { removerEstoqueDaVenda, sincronizarEstoqueDaVenda } from "../../lib/estoqueDb";
 
 /**
  * Custo total de fabricação de 1 unidade de cada modelo, com os preços de
@@ -148,6 +149,8 @@ export default withApiErrorHandling(async function handler(
       include: { itens: true },
     });
 
+    // Saída do estoque de produtos prontos (se o controle já começou).
+    await sincronizarEstoqueDaVenda(prisma, venda);
     return res.status(201).json(venda);
   }
 
@@ -285,6 +288,7 @@ export default withApiErrorHandling(async function handler(
       include: { itens: true },
     });
 
+    await sincronizarEstoqueDaVenda(prisma, updated);
     return res.status(200).json(updated);
   }
 
@@ -296,6 +300,7 @@ export default withApiErrorHandling(async function handler(
 
     await prisma.$transaction(async (transaction) => {
       await transaction.vendaItem.deleteMany({ where: { vendaId: id } });
+      await removerEstoqueDaVenda(transaction, id);
       await transaction.venda.delete({ where: { id } });
     });
     return res.status(200).json({ message: "Venda excluída com sucesso." });

@@ -36,7 +36,8 @@ model Insumo {
   description       String?
   productTypes      String?
   isBase            Boolean      @default(false)
-  stock             Int          @default(0)
+  // Float: insumos em g/ml fracionados (ex.: 0,003 g de corante).
+  stock             Float        @default(0)
   createdAt         DateTime     @default(now())
   sales             Sale[]
   compraItems       CompraItem[]
@@ -77,6 +78,8 @@ model Modelo {
   margemLucro   Float
   createdAt     DateTime @default(now())
   kitItens      KitItem[]
+  producoes     Producao[]
+  movimentos    MovimentoEstoque[]
 }
 
 model Sale {
@@ -214,4 +217,57 @@ model MetaMensal {
   mes       String   @unique
   valor     Float
   updatedAt DateTime @updatedAt
+}
+
+// Produção de um modelo (lote ou encomenda). Começa "em_producao" (não mexe
+// no estoque); ao concluir vira "concluida": entra no estoque de prontos e
+// registra o consumo. data: dia do lançamento; concluidaEm: dia em que ficou pronta.
+model Producao {
+  id         Int               @id @default(autoincrement())
+  data       DateTime
+  modeloId   Int
+  quantidade Int
+  status     String            @default("em_producao")
+  concluidaEm DateTime?
+  observacao String?
+  createdAt  DateTime          @default(now())
+  modelo     Modelo            @relation(fields: [modeloId], references: [id])
+  consumos   ProducaoConsumo[]
+  movimentos MovimentoEstoque[]
+
+  @@index([modeloId])
+}
+
+// Insumos consumidos na produção (quantidades do modelo no dia × quantidade).
+// Fica registrado para a baixa de insumos (fase 2) e para consulta.
+model ProducaoConsumo {
+  id         Int      @id @default(autoincrement())
+  producaoId Int
+  insumoNome String
+  quantidade Float
+  unidade    String
+  producao   Producao @relation(fields: [producaoId], references: [id], onDelete: Cascade)
+
+  @@index([producaoId])
+}
+
+// Entradas e saídas do estoque de produtos prontos. Saldo = soma.
+// tipo: "producao" (+), "venda" (−), "ajuste" (contagem, ±).
+// Saldo negativo = vendido por encomenda e ainda "a produzir".
+model MovimentoEstoque {
+  id         Int       @id @default(autoincrement())
+  data       DateTime
+  modeloId   Int
+  quantidade Int
+  tipo       String
+  producaoId Int?
+  vendaId    Int?
+  observacao String?
+  createdAt  DateTime  @default(now())
+  modelo     Modelo    @relation(fields: [modeloId], references: [id])
+  producao   Producao? @relation(fields: [producaoId], references: [id], onDelete: Cascade)
+
+  @@index([modeloId])
+  @@index([vendaId])
+  @@index([producaoId])
 }
