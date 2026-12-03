@@ -128,3 +128,34 @@ export function calcularCustoModelo(
     missingInsumos: findMissingInsumos(insumos, modelo),
   };
 }
+
+/**
+ * Quanto de cada insumo vai em 1 unidade do modelo (mesmas quantidades do
+ * cálculo de custo). Usado para registrar o consumo de uma produção.
+ * Itens sem insumo escolhido ou com quantidade zero ficam de fora.
+ */
+export function consumoInsumos(modelo: ModeloCusto) {
+  const baseName = modelo.baseNome || BASE_PADRAO;
+  const linhas: Array<[string | null | undefined, number, string]> = [
+    [baseName, modelo.ceraGr, "g"],
+    [modelo.base2Nome, modelo.cera2Gr || 0, "g"],
+    [modelo.essenciaNome, modelo.esenciaMl, "ml"],
+    [modelo.pavio, 1, "und"],
+    [modelo.coranteNome, modelo.coranteGr, "g"],
+    [modelo.recipiente, 1, "und"],
+    [modelo.pedra, modelo.pedraGr || 0, "g"],
+    [modelo.extrato, modelo.extratoGr, "g"],
+    [modelo.lauril, modelo.laurilGr, "g"],
+    [modelo.oleo, modelo.oleoGr || 0, "g"],
+    [modelo.argila, modelo.argilaGr || 0, "g"],
+    [modelo.dioxido, modelo.dioxidoGr || 0, "g"],
+    [modelo.manteiga, modelo.manteigaGr || 0, "g"],
+  ];
+  return linhas
+    .filter(([nome, quantidade]) => !!nome && nome.trim() !== "" && Number(quantidade) > 0)
+    .map(([nome, quantidade, unidade]) => ({
+      insumoNome: String(nome).trim(),
+      quantidade: Number(quantidade),
+      unidade,
+    }));
+}

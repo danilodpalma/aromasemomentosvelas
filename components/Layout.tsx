@@ -8,7 +8,6 @@ import { COLORS } from "../styles/theme";
 type MenuLink = { href: string; label: string; adminOnly?: boolean };
 type MenuItem = MenuLink & { children?: MenuLink[] };
 
-// Produção (/producao) fica fora do menu até a tela ser construída.
 const menuItems: MenuItem[] = [
   { href: "/dashboard", label: "Dashboard" },
   {
@@ -34,6 +33,8 @@ const menuItems: MenuItem[] = [
     href: "/estoque",
     label: "Estoque",
     children: [
+      { href: "/producao", label: "Produção" },
+      { href: "/estoque-prontos", label: "Produtos prontos" },
       { href: "/compras", label: "Compras" },
       { href: "/estoque", label: "Saldo de insumos" },
     ],
