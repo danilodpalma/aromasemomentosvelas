@@ -35,6 +35,10 @@ textarea {
     display: none !important;
   }
 
+  .so-impressao {
+    display: inline !important;
+  }
+
   body {
     background: #fff;
   }
@@ -51,4 +55,9 @@ textarea {
 .menu-subitem:not([aria-current="page"]):hover,
 .menu-subitem:not([aria-current="page"]):focus-visible {
   background: rgba(167, 117, 75, 0.07);
+}
+
+/* Texto que só aparece na impressão (ex.: quantidade no lugar do campo editável). */
+.so-impressao {
+  display: none;
 }

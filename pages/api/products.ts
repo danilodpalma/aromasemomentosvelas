@@ -1,12 +1,61 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { prisma } from "../../lib/prisma";
 import { withApiErrorHandling } from "../../lib/api";
-import { requireDataAccess } from "../../lib/auth";
+import { HttpError, requireDataAccess } from "../../lib/auth";
 import { exigirMotivo, registrarExclusao } from "../../lib/exclusoesDb";
 import {
   describeInsumoUsage,
   renameInsumoReferences,
 } from "../../lib/references";
+
+const CONTROLES_VALIDOS = ["exato", "embalagem", "sem_controle"];
+const CATEGORIAS_VALIDAS = ["insumo", "embalagem"];
+
+/** Campos de estoque/compra do insumo (só os enviados; vazio = limpa). */
+function camposDeControle(body: any) {
+  const numeroOpcional = (valor: unknown) => {
+    if (valor === null || valor === "") return null;
+    const n = Number(valor);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  const dados: Record<string, unknown> = {};
+  if (body?.controle !== undefined) {
+    if (!CONTROLES_VALIDOS.includes(body.controle)) throw new HttpError(400, "Forma de controle inválida.");
+    dados.controle = body.controle;
+  }
+  if (body?.categoria !== undefined) {
+    if (!CATEGORIAS_VALIDAS.includes(body.categoria)) throw new HttpError(400, "Categoria inválida.");
+    dados.categoria = body.categoria;
+  }
+  if (body?.conteudoEmbalagem !== undefined) dados.conteudoEmbalagem = numeroOpcional(body.conteudoEmbalagem);
+  if (body?.quantidadeCompra !== undefined) dados.quantidadeCompra = numeroOpcional(body.quantidadeCompra);
+  if (body?.estoqueMinimo !== undefined) dados.estoqueMinimo = numeroOpcional(body.estoqueMinimo);
+  if (body?.pavioSugeridoCm !== undefined) dados.pavioSugeridoCm = numeroOpcional(body.pavioSugeridoCm);
+  if (body?.fornecedorId !== undefined) {
+    const id = Number(body.fornecedorId);
+    dados.fornecedorId = Number.isInteger(id) && id > 0 ? id : null;
+  }
+  return dados;
+}
+
+/**
+ * Produtos que usam esta embalagem: [{ modeloId | kitId, quantidade }]. Só quando
+ * enviado (undefined = não mexe); a lista substitui a anterior.
+ */
+async function salvarProdutosDaEmbalagem(insumoId: number, body: any) {
+  if (!Array.isArray(body?.produtos)) return;
+  const linhas = body.produtos
+    .map((p: any) => ({
+      modeloId: Number(p?.modeloId) > 0 ? Number(p.modeloId) : null,
+      kitId: Number(p?.kitId) > 0 ? Number(p.kitId) : null,
+      quantidade: Number(p?.quantidade) > 0 ? Number(p.quantidade) : 1,
+    }))
+    .filter((p: { modeloId: number | null; kitId: number | null }) => (p.modeloId == null) !== (p.kitId == null));
+  await prisma.$transaction([
+    prisma.embalagemProduto.deleteMany({ where: { insumoId } }),
+    prisma.embalagemProduto.createMany({ data: linhas.map((l: object) => ({ ...l, insumoId })) }),
+  ]);
+}
 
 export default withApiErrorHandling(async function handler(
   req: NextApiRequest,
@@ -20,6 +69,10 @@ export default withApiErrorHandling(async function handler(
   if (req.method === "GET") {
     const insumos = await prisma.insumo.findMany({
       orderBy: [{ name: "asc" }, { createdAt: "desc" }],
+      include: {
+        fornecedor: { select: { id: true, nome: true } },
+        embalagemProdutos: { select: { modeloId: true, kitId: true, quantidade: true } },
+      },
     });
     const parsed = insumos.map((item) => ({
       ...item,
@@ -53,9 +106,9 @@ export default withApiErrorHandling(async function handler(
         ? parsedPurchaseCost / parsedPurchasedQuantity
         : 0;
     const normalizedName = String(name).trim().toLowerCase();
-    const computedUnitCost = normalizedName.includes("pavio")
-      ? baseUnitCost / 10
-      : baseUnitCost;
+    // Pavio por metro: custo do metro (o comprimento vem do modelo).
+    void normalizedName;
+    const computedUnitCost = baseUnitCost;
 
     const insumo = await prisma.insumo.create({
       data: {
@@ -70,9 +123,11 @@ export default withApiErrorHandling(async function handler(
           : null,
         isBase: isBase != null ? Boolean(isBase) : false,
         active: active != null ? Boolean(active) : true,
+        ...camposDeControle(req.body),
       } as any,
     });
 
+    await salvarProdutosDaEmbalagem(insumo.id, req.body);
     return res.status(201).json({
       ...insumo,
       productTypes: insumo.productTypes ? JSON.parse(insumo.productTypes) : [],
@@ -90,7 +145,6 @@ export default withApiErrorHandling(async function handler(
       active,
       productTypes,
       isBase,
-      stock,
     } = req.body;
 
     const existing = await prisma.insumo.findUnique({ where: { id } });
@@ -111,11 +165,12 @@ export default withApiErrorHandling(async function handler(
     const normalizedName = String(name ?? existing.name)
       .trim()
       .toLowerCase();
-    const computedUnitCost = normalizedName.includes("pavio")
-      ? baseUnitCost / 10
-      : baseUnitCost;
+    // Pavio por metro: custo do metro (o comprimento vem do modelo).
+    void normalizedName;
+    const computedUnitCost = baseUnitCost;
 
-    const parsedStock = stock != null ? Number(stock) : existing.stock;
+    // O saldo do estoque não é editado aqui: vem dos movimentos (compras,
+    // produções e contagens em Estoque › Saldo de insumos).
 
     const novoNome = name ?? existing.name;
     // Atualiza o insumo e, se o nome mudou, os modelos que o citam, tudo junto.
@@ -135,13 +190,12 @@ export default withApiErrorHandling(async function handler(
             : existing.productTypes,
           isBase: isBase != null ? Boolean(isBase) : false,
           active: active != null ? Boolean(active) : existing.active,
-          stock: Number.isFinite(parsedStock)
-            ? Math.round(parsedStock)
-            : existing.stock,
+          ...camposDeControle(req.body),
         } as any,
       });
     });
 
+    await salvarProdutosDaEmbalagem(id, req.body);
     return res.status(200).json({
       ...updated,
       productTypes: updated.productTypes

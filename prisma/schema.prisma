@@ -37,7 +37,26 @@ model Insumo {
   productTypes      String?
   isBase            Boolean      @default(false)
   // Float: insumos em g/ml fracionados (ex.: 0,003 g de corante).
+  // Saldo = soma de MovimentoInsumo (recalculado a cada movimento).
   stock             Float        @default(0)
+  // Abaixo disso o insumo aparece como "abaixo do mínimo" (null = sem alerta).
+  estoqueMinimo     Float?
+  // "exato" (baixa pela receita) | "embalagem" (saldo em embalagens fechadas,
+  // baixa ao abrir) | "sem_controle" (só custo).
+  controle          String       @default("sem_controle")
+  // "insumo" | "embalagem" (caixas, sacolas, tags, etiquetas, fitas).
+  categoria         String       @default("insumo")
+  // Controle por embalagem: quanto vem em 1 embalagem (ex.: pote de 7 g).
+  conteudoEmbalagem Float?
+  // Quanto costuma comprar de cada vez (na unidade do insumo), para a lista de compras.
+  quantidadeCompra  Float?
+  // Recipiente: comprimento de pavio sugerido (cm) ao escolher este recipiente no modelo.
+  pavioSugeridoCm   Float?
+  fornecedorId      Int?
+  fornecedor        Fornecedor?  @relation(fields: [fornecedorId], references: [id])
+  movimentos        MovimentoInsumo[]
+  // Embalagem: produtos (modelos/kits) que saem nela.
+  embalagemProdutos EmbalagemProduto[]
   createdAt         DateTime     @default(now())
   sales             Sale[]
   compraItems       CompraItem[]
@@ -56,6 +75,8 @@ model Modelo {
   esenciaMl     Float
   essenciaNome  String?
   pavio         String?
+  // Comprimento do pavio em cm (pavio comprado por metro). Vazio = 10 cm.
+  pavioCm       Float?
   coranteNome   String?
   coranteGr     Float
   recipiente    String?
@@ -78,6 +99,7 @@ model Modelo {
   margemLucro   Float
   createdAt     DateTime @default(now())
   kitItens      KitItem[]
+  embalagens    EmbalagemProduto[]
   producoes     Producao[]
   movimentos    MovimentoEstoque[]
 }
@@ -157,7 +179,13 @@ model Compra {
   valor           Float
   status          String       @default("Pendente")
   createdAt       DateTime     @default(now())
+  fornecedorId    Int?
+  // Nota da compra (1 a 5) e comentário sobre a qualidade.
+  avaliacao       Int?
+  avaliacaoComentario String?
+  fornecedor      Fornecedor?  @relation(fields: [fornecedorId], references: [id])
   itens           CompraItem[]
+  movimentosInsumo MovimentoInsumo[]
 }
 
 model CompraItem {
@@ -196,6 +224,7 @@ model Kit {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
   itens         KitItem[]
+  embalagens    EmbalagemProduto[]
 }
 
 model KitItem {
@@ -234,6 +263,7 @@ model Producao {
   modelo     Modelo            @relation(fields: [modeloId], references: [id])
   consumos   ProducaoConsumo[]
   movimentos MovimentoEstoque[]
+  movimentosInsumo MovimentoInsumo[]
 
   @@index([modeloId])
 }
@@ -287,4 +317,58 @@ model Exclusao {
 
   @@index([entidade])
   @@index([createdAt])
+}
+
+// Entradas e saídas do estoque de insumos (mesma unidade do insumo: g, ml, und).
+// tipo: "compra" (+, compra Aprovada/Recebida), "producao" (−, ao concluir),
+// "ajuste" (contagem, ±). Insumo.stock = soma.
+model MovimentoInsumo {
+  id         Int       @id @default(autoincrement())
+  data       DateTime
+  insumoId   Int
+  quantidade Float
+  tipo       String
+  compraId   Int?
+  producaoId Int?
+  // Venda de kit: a caixa do kit sai na venda (sem FK, como em MovimentoEstoque).
+  vendaId    Int?
+  observacao String?
+  createdAt  DateTime  @default(now())
+  insumo     Insumo    @relation(fields: [insumoId], references: [id])
+  compra     Compra?   @relation(fields: [compraId], references: [id], onDelete: Cascade)
+  producao   Producao? @relation(fields: [producaoId], references: [id], onDelete: Cascade)
+
+  @@index([insumoId])
+  @@index([compraId])
+  @@index([producaoId])
+  @@index([vendaId])
+}
+
+// Fornecedores de insumos e embalagens (nota média vem das compras avaliadas).
+model Fornecedor {
+  id         Int      @id @default(autoincrement())
+  nome       String
+  contato    String?
+  observacao String?
+  ativo      Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  insumos    Insumo[]
+  compras    Compra[]
+}
+
+// Embalagem (insumo da categoria "embalagem") usada por um produto: a caixa
+// do modelo sai ao concluir a produção; a do kit sai na venda do kit.
+model EmbalagemProduto {
+  id         Int     @id @default(autoincrement())
+  insumoId   Int
+  modeloId   Int?
+  kitId      Int?
+  quantidade Float   @default(1)
+  insumo     Insumo  @relation(fields: [insumoId], references: [id], onDelete: Cascade)
+  modelo     Modelo? @relation(fields: [modeloId], references: [id], onDelete: Cascade)
+  kit        Kit?    @relation(fields: [kitId], references: [id], onDelete: Cascade)
+
+  @@index([insumoId])
+  @@index([modeloId])
+  @@index([kitId])
 }

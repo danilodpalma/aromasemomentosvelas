@@ -111,7 +111,9 @@ export default function ProducaoPage() {
   const { pedirExclusao, janelaExclusao } = useExclusao(authFetch);
   const [modelos, setModelos] = useState<Modelo[]>([]);
   const [producoes, setProducoes] = useState<Producao[]>([]);
-  const [modelosEstoque, setModelosEstoque] = useState<Array<{ id: number; nome: string; saldo: number }>>([]);
+  const [modelosEstoque, setModelosEstoque] = useState<
+    Array<{ id: number; nome: string; saldo: number; podeProduzir: number | null; limitante: string | null }>
+  >([]);
   const [form, setForm] = useState<FormState>(novoFormulario);
   const [filtro, setFiltro] = useState<Filtro>("em_producao");
   const [busca, setBusca] = useState("");
@@ -151,6 +153,10 @@ export default function ProducaoPage() {
       ? consumoDaProducao(consumoInsumos(modeloEscolhido), quantidade)
       : [];
   const situacao = modeloEscolhido ? situacaoDoSaldo(saldoDe(modeloEscolhido.id)) : null;
+  // "Dá para produzir" (só existe depois da contagem inicial de insumos).
+  const capacidade = modeloEscolhido ? modelosEstoque.find((m) => m.id === modeloEscolhido.id) : undefined;
+  const faltaInsumo =
+    capacidade?.podeProduzir != null && Number.isInteger(quantidade) && quantidade > capacidade.podeProduzir;
 
   const emProducao = producoes.filter((p) => p.status === "em_producao");
   const pendentes = encomendasForaDaFila(
@@ -220,9 +226,15 @@ export default function ProducaoPage() {
       delete next[producao.id];
       return next;
     });
+    const concluida = await res.json().catch(() => ({}));
+    const semCadastro: string[] = Array.isArray(concluida?.insumosSemCadastro) ? concluida.insumosSemCadastro : [];
     setMensagem({
-      texto: `✓ Concluída: ${producao.quantidade} × ${producao.modelo.nome} entrou no estoque de produtos prontos.`,
-      erro: false,
+      texto:
+        `✓ Concluída: ${producao.quantidade} × ${producao.modelo.nome} entrou no estoque de produtos prontos.` +
+        (semCadastro.length
+          ? ` Atenção: sem baixa para insumo(s) que não existe(m) no cadastro: ${semCadastro.join(", ")}.`
+          : ""),
+      erro: semCadastro.length > 0,
     });
     await carregar();
   }
@@ -350,6 +362,22 @@ export default function ProducaoPage() {
                       <span style={badge("rgba(234, 179, 8, 0.15)", "#854d0e")}>{situacao.aProduzir} a produzir (encomendas)</span>
                     </>
                   )}
+                </p>
+              )}
+
+              {capacidade?.podeProduzir != null && (
+                <p
+                  style={{
+                    margin: "10px 0 0",
+                    fontSize: 13,
+                    fontWeight: faltaInsumo ? 700 : 400,
+                    color: faltaInsumo ? "#b91c1c" : COLORS.primaryDark,
+                  }}
+                >
+                  {faltaInsumo ? "⚠ " : ""}Com os insumos em estoque dá para produzir{" "}
+                  <strong>{capacidade.podeProduzir}</strong>
+                  {capacidade.limitante ? ` (acaba primeiro: ${capacidade.limitante})` : ""}.
+                  {faltaInsumo && " Pode lançar mesmo assim — o insumo fica negativo até a próxima compra ou contagem."}
                 </p>
               )}
 

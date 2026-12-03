@@ -57,6 +57,7 @@ type Modelo = {
   embalagem: number;
   maoDeObra: number;
   margemLucro: number;
+  embalagens?: { quantidade: number; insumo: { name: string; unitCost: number } }[];
 };
 
 function sortModelosByNome(modelos: Modelo[]) {
@@ -539,6 +540,15 @@ export default function Calculo() {
                         style={tdStyle}
                       >
                         <span style={qtyBadgeStyle}><span>R$</span><span>{values.fixedCost.toFixed(2)}</span></span>
+                        {modelo.embalagens && modelo.embalagens.length > 0 && (
+                          <div
+                            style={{ fontSize: 10.5, color: COLORS.grayText, marginTop: 3 }}
+                            title={modelo.embalagens.map((e) => `${e.quantidade}× ${e.insumo.name}`).join(", ")}
+                          >
+                            📦 vinculadas: R${" "}
+                            {modelo.embalagens.reduce((s, e) => s + e.quantidade * e.insumo.unitCost, 0).toFixed(2)}
+                          </div>
+                        )}
                       </td>
                       <td
                         style={tdStyle}

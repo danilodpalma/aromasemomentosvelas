@@ -6,6 +6,9 @@ import { COLORS } from "../../styles/theme";
 type Insumo = {
   id: number;
   name: string;
+  unit?: string | null;
+  /** Recipiente: comprimento de pavio sugerido (cm). */
+  pavioSugeridoCm?: number | null;
   active?: boolean;
   productTypes?: string[];
   isBase?: boolean;
@@ -27,6 +30,8 @@ export type ModeloFormState = {
   esenciaMl: string;
   essenciaNome: string;
   pavio: string;
+  /** Comprimento do pavio em cm (vazio = 10 cm). */
+  pavioCm: string;
   coranteNome: string;
   coranteGr: string;
   recipiente: string;
@@ -73,6 +78,8 @@ type Props = {
   startNew: () => void;
   resetForm: (shouldClearMessage?: boolean) => void;
   handleProductTypeChange: (value: string) => void;
+  /** Embalagens vinculadas a este modelo (no cadastro do insumo), só leitura. */
+  embalagensVinculadas?: { nome: string; quantidade: number; custo: number }[];
 };
 
 export default function ModeloForm({
@@ -98,6 +105,7 @@ export default function ModeloForm({
   startNew,
   resetForm,
   handleProductTypeChange,
+  embalagensVinculadas = [],
 }: Props) {
   const fieldLabelStyle = {
     display: "block" as const,
@@ -422,6 +430,34 @@ export default function ModeloForm({
               ))}
             </select>
           </label>
+          {(() => {
+            // Comprimento só faz sentido para pavio comprado por metro.
+            const pavio = wicks.find((w) => w.name === form.pavio);
+            const porMetro = ["mt", "m"].includes(String(pavio?.unit ?? "").toLowerCase());
+            if (!porMetro) return null;
+            const sugerido = recipients.find((r) => r.name === form.recipiente)?.pavioSugeridoCm;
+            return (
+              <label style={{ display: "block" }}>
+                Pavio (cm)
+                <input
+                  inputMode="decimal"
+                  disabled={!isFieldEnabled(["Vela"])}
+                  value={form.pavioCm}
+                  placeholder={sugerido ? `${String(sugerido).replace(".", ",")} (recipiente)` : "10 (padrão)"}
+                  onChange={(e) => setForm({ ...form, pavioCm: e.target.value })}
+                  style={{
+                    width: "100%",
+                    marginTop: 6,
+                    padding: 8,
+                    background: COLORS.white,
+                    border: "1px solid rgb(166, 116, 71)",
+                    borderRadius: 6,
+                    boxSizing: "border-box",
+                  }}
+                />
+              </label>
+            );
+          })()}
         </div>
         <div
           style={{
@@ -479,7 +515,15 @@ export default function ModeloForm({
             <select
               disabled={!isFieldEnabled(["Vela"])}
               value={form.recipiente}
-              onChange={(e) => setForm({ ...form, recipiente: e.target.value })}
+              onChange={(e) => {
+                // Pavio ainda sem comprimento: usa o sugerido do recipiente.
+                const sugerido = recipients.find((r) => r.name === e.target.value)?.pavioSugeridoCm;
+                setForm({
+                  ...form,
+                  recipiente: e.target.value,
+                  pavioCm: !form.pavioCm && sugerido ? String(sugerido).replace(".", ",") : form.pavioCm,
+                });
+              }}
               style={{
                 width: "100%",
                 marginTop: 6,
@@ -858,6 +902,14 @@ export default function ModeloForm({
               }}
             />
           </label>
+          {embalagensVinculadas.length > 0 && (
+            <div style={{ fontSize: 12, color: COLORS.grayTextAlt, alignSelf: "end", paddingBottom: 4 }}>
+              📦 Embalagens vinculadas:{" "}
+              {embalagensVinculadas.map((e) => `${e.quantidade}× ${e.nome}`).join(", ")} · custo de referência R${" "}
+              {embalagensVinculadas.reduce((s, e) => s + e.quantidade * e.custo, 0).toFixed(2)}
+              <div style={{ color: COLORS.grayText }}>Saem do estoque ao concluir a produção. Vínculo feito no cadastro do insumo.</div>
+            </div>
+          )}
           <label style={{ display: "block" }}>
             Mão de Obra (R$)
             <input

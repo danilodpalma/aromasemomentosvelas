@@ -1,6 +1,7 @@
 // components/compras/CompraForm.tsx
 import { sanitizeCurrencyInput } from "../../lib/currency";
 import { COLORS } from "../../styles/theme";
+import { converterQuantidade } from "../../lib/estoqueInsumos";
 
 type Insumo = {
   id: number;
@@ -37,7 +38,13 @@ export type CompraFormState = {
   descricao: string;
   valor: string;
   status: string;
+  fornecedorId: string;
+  /** "" = sem nota; "1".."5" */
+  avaliacao: string;
+  avaliacaoComentario: string;
 };
+
+export const CAMPOS_FORNECEDOR_VAZIOS = { fornecedorId: "", avaliacao: "", avaliacaoComentario: "" };
 
 type Props = {
   isCreating: boolean;
@@ -53,6 +60,7 @@ type Props = {
   addItemRow: () => void;
   removeItemRow: (index: number) => void;
   insumos: Insumo[];
+  fornecedores: { id: number; nome: string }[];
   handleSubmit: (event: React.FormEvent) => void;
   startNew: () => void;
   resetForm: () => void;
@@ -72,6 +80,7 @@ export default function CompraForm({
   addItemRow,
   removeItemRow,
   insumos,
+  fornecedores,
   handleSubmit,
   startNew,
   resetForm,
@@ -223,6 +232,67 @@ export default function CompraForm({
                 />
               </label>
             ) : null}
+            <label style={{ display: "grid", gap: 6 }}>
+              <span>Fornecedor</span>
+              <select
+                value={form.fornecedorId}
+                onChange={(e) => setForm({ ...form, fornecedorId: e.target.value })}
+                disabled={!isFormEditable}
+                style={{ padding: 8, borderRadius: 8, border: "1px solid rgb(167, 117, 75)" }}
+              >
+                <option value="">—</option>
+                {fornecedores.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.nome}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div style={{ display: "grid", gap: 6 }}>
+              <span>Nota da compra (qualidade)</span>
+              <div role="radiogroup" aria-label="Nota de 1 a 5" style={{ display: "flex", gap: 2, alignItems: "center" }}>
+                {[1, 2, 3, 4, 5].map((nota) => {
+                  const marcada = Number(form.avaliacao) >= nota;
+                  return (
+                    <button
+                      key={nota}
+                      type="button"
+                      role="radio"
+                      aria-checked={Number(form.avaliacao) === nota}
+                      aria-label={`${nota} estrela${nota > 1 ? "s" : ""}`}
+                      disabled={!isFormEditable}
+                      onClick={() =>
+                        setForm({ ...form, avaliacao: Number(form.avaliacao) === nota ? "" : String(nota) })
+                      }
+                      style={{
+                        background: "none",
+                        border: "none",
+                        fontSize: 22,
+                        lineHeight: 1,
+                        cursor: isFormEditable ? "pointer" : "default",
+                        color: marcada ? "#d97706" : "#d1d5db",
+                        padding: "0 2px",
+                      }}
+                    >
+                      ★
+                    </button>
+                  );
+                })}
+                <span style={{ fontSize: 12, color: COLORS.grayText, marginLeft: 6 }}>
+                  {form.avaliacao ? `${form.avaliacao}/5` : "sem nota"}
+                </span>
+              </div>
+            </div>
+            <label style={{ display: "grid", gap: 6 }}>
+              <span>Comentário sobre a qualidade</span>
+              <input
+                value={form.avaliacaoComentario}
+                onChange={(e) => setForm({ ...form, avaliacaoComentario: e.target.value })}
+                placeholder="Ex.: essência mais fraca neste lote"
+                disabled={!isFormEditable}
+                style={{ padding: 8, borderRadius: 8, border: "1px solid rgb(167, 117, 75)" }}
+              />
+            </label>
             <label style={{ display: "grid", gap: 6, gridColumn: "1 / -1" }}>
               <span>Descrição</span>
               <textarea
@@ -323,13 +393,19 @@ export default function CompraForm({
                       </td>
                       <td style={{ padding: 8 }}>
                         <input
-                          type="number"
-                          min="0"
-                          step="0.01"
+                          inputMode="decimal"
                           value={item.quantidade}
+                          placeholder={item.unidade === "g" ? "ex.: 10 kg" : item.unidade === "ml" ? "ex.: 1 L" : ""}
+                          title="Aceita kg, L, m, cm: converte para a unidade do insumo"
                           onChange={(e) =>
                             updateItem(index, "quantidade", e.target.value)
                           }
+                          onBlur={() => {
+                            const convertido = converterQuantidade(item.quantidade, item.unidade);
+                            if (convertido != null && String(convertido) !== item.quantidade) {
+                              updateItem(index, "quantidade", String(convertido));
+                            }
+                          }}
                           disabled={!isFormEditable}
                           style={{
                             width: "100%",

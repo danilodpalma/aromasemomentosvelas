@@ -12,6 +12,7 @@ type Insumo = {
   name: string;
   unitCost: number;
   unit?: string;
+  pavioSugeridoCm?: number | null;
   productTypes?: string[];
   isBase?: boolean;
 };
@@ -34,6 +35,8 @@ type Modelo = {
   esenciaMl: number;
   essenciaNome?: string;
   pavio?: string;
+  pavioCm?: number | null;
+  embalagens?: { quantidade: number; insumo: { name: string; unitCost: number } }[];
   coranteNome?: string;
   coranteGr: number;
   recipiente?: string;
@@ -76,6 +79,7 @@ export default function Modelos() {
     esenciaMl: "",
     essenciaNome: "",
     pavio: "",
+    pavioCm: "",
     coranteNome: "",
     coranteGr: "",
     recipiente: "",
@@ -119,6 +123,7 @@ export default function Modelos() {
       baseNome: "",
       essenciaNome: "",
       pavio: "",
+      pavioCm: "",
       coranteNome: "",
       recipiente: "",
       pedra: "",
@@ -213,6 +218,7 @@ export default function Modelos() {
       esenciaMl: "",
       essenciaNome: "",
       pavio: "",
+      pavioCm: "",
       coranteNome: "",
       coranteGr: "",
       recipiente: "",
@@ -253,6 +259,7 @@ export default function Modelos() {
       esenciaMl: "",
       essenciaNome: "",
       pavio: "",
+      pavioCm: "",
       coranteNome: "",
       coranteGr: "",
       recipiente: "",
@@ -291,6 +298,7 @@ export default function Modelos() {
       esenciaMl: modelo.esenciaMl.toString(),
       essenciaNome: modelo.essenciaNome ?? "",
       pavio: modelo.pavio ?? "",
+      pavioCm: modelo.pavioCm ? String(modelo.pavioCm).replace(".", ",") : "",
       coranteNome: modelo.coranteNome ?? "",
       coranteGr: modelo.coranteGr.toString(),
       recipiente: modelo.recipiente ?? "",
@@ -356,6 +364,7 @@ export default function Modelos() {
           esenciaMl: Number(form.esenciaMl),
           essenciaNome: form.essenciaNome,
           pavio: form.pavio,
+          pavioCm: form.pavioCm.trim() ? Number(form.pavioCm.replace(",", ".")) || null : null,
           coranteNome: form.coranteNome,
           coranteGr: Number(form.coranteGr),
           recipiente: form.recipiente,
@@ -539,6 +548,11 @@ export default function Modelos() {
             startNew={startNew}
             resetForm={resetForm}
             handleProductTypeChange={handleProductTypeChange}
+            embalagensVinculadas={(modelos.find((m) => m.id === editingId)?.embalagens ?? []).map((e) => ({
+              nome: e.insumo.name,
+              quantidade: e.quantidade,
+              custo: e.insumo.unitCost,
+            }))}
           />
         )}
 

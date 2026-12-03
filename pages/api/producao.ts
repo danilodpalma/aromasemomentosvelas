@@ -13,6 +13,11 @@ import { HttpError, requireDataAccess } from "../../lib/auth";
 import { consumoInsumos } from "../../lib/custos";
 import { consumoDaProducao } from "../../lib/estoque";
 import { textoOpcional } from "../../lib/clientes";
+import {
+  baixarInsumosDaProducao,
+  insumosDosMovimentos,
+  recalcularEstoqueInsumos,
+} from "../../lib/estoqueInsumosDb";
 import { exigirMotivo, registrarExclusao } from "../../lib/exclusoesDb";
 
 const dia = (d: Date | string) => new Date(d).toISOString().slice(0, 10).split("-").reverse().join("/");
@@ -63,11 +68,25 @@ export default withApiErrorHandling(async function handler(
     if (req.body?.acao !== "concluir") throw new HttpError(400, "Ação inválida.");
     const concluidaEm = lerData(req.body?.data);
     const producao = await prisma.$transaction(async (tx) => {
-      const existente = await tx.producao.findUnique({ where: { id }, include: { modelo: true } });
+      const existente = await tx.producao.findUnique({
+        where: { id },
+        include: { modelo: { include: { embalagens: { include: { insumo: { select: { name: true, unit: true } } } } } } },
+      });
       if (!existente) throw new HttpError(404, "Produção não encontrada.");
       if (existente.status === "concluida") throw new HttpError(409, "Esta produção já foi concluída.");
-      // Consumo com as quantidades do modelo no dia da conclusão.
-      const consumos = consumoDaProducao(consumoInsumos(existente.modelo), existente.quantidade);
+      // Consumo com as quantidades do modelo no dia da conclusão + as embalagens
+      // vinculadas ao modelo (ex.: 1 caixa por vela).
+      const consumos = consumoDaProducao(
+        [
+          ...consumoInsumos(existente.modelo),
+          ...existente.modelo.embalagens.map((e) => ({
+            insumoNome: e.insumo.name,
+            quantidade: e.quantidade,
+            unidade: e.insumo.unit || "und",
+          })),
+        ],
+        existente.quantidade,
+      );
       await tx.producao.update({
         where: { id },
         data: {
@@ -79,7 +98,10 @@ export default withApiErrorHandling(async function handler(
           },
         },
       });
-      return tx.producao.findUniqueOrThrow({ where: { id }, include: incluir });
+      // Baixa dos insumos (só depois da contagem inicial de insumos).
+      const { desconhecidos } = await baixarInsumosDaProducao(tx, { id, consumos }, concluidaEm);
+      const concluida = await tx.producao.findUniqueOrThrow({ where: { id }, include: incluir });
+      return { ...concluida, insumosSemCadastro: desconhecidos };
     });
     return res.status(200).json(producao);
   }
@@ -88,9 +110,12 @@ export default withApiErrorHandling(async function handler(
     const motivo = exigirMotivo(req);
     const existente = await prisma.producao.findUnique({ where: { id }, include: incluir });
     if (!existente) return res.status(404).json({ error: "Produção não encontrada." });
-    // Consumos e a entrada no estoque (se concluída) saem junto (onDelete: Cascade).
+    // Consumos, a entrada no estoque de prontos e a baixa dos insumos saem junto
+    // (onDelete: Cascade); o saldo dos insumos é recalculado (devolve).
+    const insumosAfetados = await insumosDosMovimentos(prisma, { producaoId: id });
     await prisma.$transaction(async (tx) => {
       await tx.producao.delete({ where: { id } });
+      await recalcularEstoqueInsumos(tx, insumosAfetados);
       await registrarExclusao(tx, req, {
         entidade: "producao",
         registroId: id,

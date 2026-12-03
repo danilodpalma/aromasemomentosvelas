@@ -6,6 +6,7 @@ import { calcularCustoModelo } from "../../lib/custos";
 import { chaveNome } from "../../lib/clientes";
 import { resolverClienteDaVenda } from "../../lib/clientesDb";
 import { removerEstoqueDaVenda, sincronizarEstoqueDaVenda } from "../../lib/estoqueDb";
+import { removerEmbalagensDaVenda, sincronizarEmbalagensDaVenda } from "../../lib/estoqueInsumosDb";
 import { exigirMotivo, registrarExclusao } from "../../lib/exclusoesDb";
 
 const dia = (d: Date | string) => new Date(d).toISOString().slice(0, 10).split("-").reverse().join("/");
@@ -22,7 +23,7 @@ async function custosAtuaisPorModelo(nomes: string[]) {
 
   const [modelos, insumos] = await Promise.all([
     prisma.modelo.findMany({ where: { nome: { in: unicos } } }),
-    prisma.insumo.findMany({ select: { name: true, unitCost: true } }),
+    prisma.insumo.findMany({ select: { name: true, unitCost: true, unit: true } }),
   ]);
   for (const modelo of modelos) {
     if (!custos.has(modelo.nome)) {
@@ -155,6 +156,8 @@ export default withApiErrorHandling(async function handler(
 
     // Saída do estoque de produtos prontos (se o controle já começou).
     await sincronizarEstoqueDaVenda(prisma, venda);
+    // Caixa dos kits vendidos sai do estoque de embalagens.
+    await sincronizarEmbalagensDaVenda(prisma, venda);
     return res.status(201).json(venda);
   }
 
@@ -293,6 +296,7 @@ export default withApiErrorHandling(async function handler(
     });
 
     await sincronizarEstoqueDaVenda(prisma, updated);
+    await sincronizarEmbalagensDaVenda(prisma, updated);
     return res.status(200).json(updated);
   }
 
@@ -306,6 +310,7 @@ export default withApiErrorHandling(async function handler(
     await prisma.$transaction(async (transaction) => {
       await transaction.vendaItem.deleteMany({ where: { vendaId: id } });
       await removerEstoqueDaVenda(transaction, id);
+      await removerEmbalagensDaVenda(transaction, id);
       await transaction.venda.delete({ where: { id } });
       await registrarExclusao(transaction, req, {
         entidade: "venda",

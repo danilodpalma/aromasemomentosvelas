@@ -90,3 +90,42 @@ export function custoDoKit(
 export function precoAvulso(componentes: Array<{ quantidade: number; precoReferencia: number }>) {
   return componentes.reduce((acc, c) => acc + c.quantidade * c.precoReferencia, 0);
 }
+
+const chave = (texto: string) =>
+  String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+
+/**
+ * Quantos kits saíram numa venda. Os itens guardam o nome do kit; divide as
+ * unidades de cada modelo pelas unidades dele em 1 kit (composição atual) e
+ * usa o menor resultado. Kit sem composição conhecida: menor quantidade.
+ */
+export function contarKitsNaVenda(
+  itens: Array<{ modeloVela: string; quantidade: number; kitNome?: string | null }>,
+  composicoes: Array<{ nome: string; itens: Array<{ modeloNome: string; quantidade: number }> }>,
+) {
+  const porKit = new Map<string, { nome: string; unidades: Map<string, number> }>();
+  for (const item of itens) {
+    if (!item.kitNome || !(item.quantidade > 0)) continue;
+    const k = chave(item.kitNome);
+    const grupo = porKit.get(k) ?? { nome: item.kitNome, unidades: new Map<string, number>() };
+    grupo.unidades.set(chave(item.modeloVela), (grupo.unidades.get(chave(item.modeloVela)) ?? 0) + item.quantidade);
+    porKit.set(k, grupo);
+  }
+  const resultado = new Map<string, number>();
+  for (const [k, grupo] of porKit) {
+    const composicao = composicoes.find((c) => chave(c.nome) === k);
+    const divisoes = composicao
+      ? composicao.itens
+          .filter((c) => c.quantidade > 0 && grupo.unidades.has(chave(c.modeloNome)))
+          .map((c) => (grupo.unidades.get(chave(c.modeloNome)) ?? 0) / c.quantidade)
+      : [];
+    const kits = divisoes.length ? Math.round(Math.min(...divisoes)) : Math.min(...grupo.unidades.values());
+    resultado.set(grupo.nome, Math.max(kits, 1));
+  }
+  return resultado;
+}

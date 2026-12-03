@@ -20,6 +20,8 @@ export default withApiErrorHandling(async function handler(
   if (req.method === "GET") {
     const modelos = await prisma.modelo.findMany({
       orderBy: { createdAt: "desc" },
+      // Embalagens vinculadas (cadastro do insumo de embalagem), só leitura.
+      include: { embalagens: { select: { quantidade: true, insumo: { select: { name: true, unitCost: true } } } } },
     });
     return res.status(200).json(modelos);
   }
@@ -36,6 +38,7 @@ export default withApiErrorHandling(async function handler(
       esenciaMl,
       essenciaNome,
       pavio,
+      pavioCm,
       coranteNome,
       coranteGr,
       recipiente,
@@ -75,6 +78,7 @@ export default withApiErrorHandling(async function handler(
         esenciaMl: Number(esenciaMl) || 0,
         essenciaNome: essenciaNome ?? "",
         pavio: pavio ?? "",
+        pavioCm: Number(pavioCm) > 0 ? Number(pavioCm) : null,
         coranteNome: coranteNome ?? "",
         coranteGr: Number(coranteGr) || 0,
         recipiente: recipiente ?? "",
@@ -114,6 +118,7 @@ export default withApiErrorHandling(async function handler(
       esenciaMl,
       essenciaNome,
       pavio,
+      pavioCm,
       coranteNome,
       coranteGr,
       recipiente,
@@ -159,6 +164,9 @@ export default withApiErrorHandling(async function handler(
           esenciaMl: esenciaMl != null ? Number(esenciaMl) : existing.esenciaMl,
           essenciaNome: essenciaNome ?? existing.essenciaNome,
           pavio: pavio ?? existing.pavio,
+          // Comprimento do pavio (cm); vazio = padrão de 10 cm.
+          pavioCm:
+            pavioCm === undefined ? existing.pavioCm : Number(pavioCm) > 0 ? Number(pavioCm) : null,
           coranteNome: coranteNome ?? existing.coranteNome,
           coranteGr: coranteGr != null ? Number(coranteGr) : existing.coranteGr,
           recipiente: recipiente ?? existing.recipiente,
