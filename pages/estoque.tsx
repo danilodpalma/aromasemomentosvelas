@@ -7,6 +7,7 @@ import { authFetch } from "../lib/apiClient";
 import { COLORS } from "../styles/theme";
 import { useAuth } from "../context";
 import { formatarQuantidade } from "../lib/estoque";
+import { DIAS_LEMBRETE_CONTAGEM, diasDesde } from "../lib/listaCompras";
 import {
   CONTROLES,
   ehControlado,
@@ -136,6 +137,7 @@ export default function SaldoInsumos() {
   const { canEdit } = useAuth();
   const [insumos, setInsumos] = useState<Insumo[]>([]);
   const [inicio, setInicio] = useState<string | null>(null);
+  const [ultimaContagem, setUltimaContagem] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("controlados");
@@ -153,6 +155,7 @@ export default function SaldoInsumos() {
       const data = await res.json();
       setInsumos(data.insumos ?? []);
       setInicio(data.inicio ?? null);
+      setUltimaContagem(data.ultimaContagem ?? null);
     } catch (error) {
       setMensagem({ texto: error instanceof Error ? error.message : "Falha ao carregar.", erro: true });
     } finally {
@@ -331,10 +334,18 @@ export default function SaldoInsumos() {
         />
         <StatCard titulo="Valor em estoque" dica="Saldo × custo médio" valor={reais(totais.valor)} cor="#1d4ed8" />
         <StatCard
-          titulo="Baixa automática desde"
-          dica="Produções concluídas a partir daí baixam os insumos"
-          valor={inicio ? formatDataHora(inicio) : "—"}
-          cor={COLORS.primaryDark}
+          titulo="Última contagem"
+          dica={
+            inicio
+              ? `Baixa automática desde ${formatDataHora(inicio)} · contar a cada ${DIAS_LEMBRETE_CONTAGEM}–30 dias`
+              : "Faça a contagem inicial para ligar a baixa automática"
+          }
+          valor={
+            ultimaContagem
+              ? `há ${diasDesde(ultimaContagem)} dia(s)`
+              : "—"
+          }
+          cor={(diasDesde(ultimaContagem) ?? 0) >= DIAS_LEMBRETE_CONTAGEM ? "#b45309" : COLORS.primaryDark}
         />
       </div>
 

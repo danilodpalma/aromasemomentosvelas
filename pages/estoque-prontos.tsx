@@ -7,6 +7,7 @@ import { authFetch } from "../lib/apiClient";
 import { COLORS } from "../styles/theme";
 import { useAuth } from "../context";
 import { situacaoDoSaldo, TIPOS_MOVIMENTO, type TipoMovimento } from "../lib/estoque";
+import { DIAS_LEMBRETE_CONTAGEM, diasDesde } from "../lib/listaCompras";
 
 type ModeloEstoque = {
   id: number;
@@ -130,6 +131,7 @@ export default function EstoqueProntos() {
   const [modelos, setModelos] = useState<ModeloEstoque[]>([]);
   const [inicio, setInicio] = useState<string | null>(null);
   const [controleInsumos, setControleInsumos] = useState(false);
+  const [ultimaContagem, setUltimaContagem] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [busca, setBusca] = useState("");
   const [mostrarAtivos, setMostrarAtivos] = useState(true);
@@ -148,6 +150,7 @@ export default function EstoqueProntos() {
       setModelos(data.modelos ?? []);
       setInicio(data.inicio ?? null);
       setControleInsumos(Boolean(data.controleInsumos));
+      setUltimaContagem(data.ultimaContagem ?? null);
     } catch (error) {
       setMensagem({ texto: error instanceof Error ? error.message : "Falha ao carregar.", erro: true });
     } finally {
@@ -288,10 +291,10 @@ export default function EstoqueProntos() {
           cor="#b45309"
         />
         <StatCard
-          titulo="Controle desde"
-          dica="Vendas lançadas a partir daí baixam o estoque"
-          valor={inicio ? formatDataHora(inicio) : "—"}
-          cor={COLORS.primaryDark}
+          titulo="Última contagem"
+          dica={inicio ? `Controle desde ${formatDataHora(inicio)} · contar a cada ${DIAS_LEMBRETE_CONTAGEM}–30 dias` : "Faça a contagem inicial"}
+          valor={ultimaContagem ? `há ${diasDesde(ultimaContagem)} dia(s)` : "—"}
+          cor={(diasDesde(ultimaContagem) ?? 0) >= DIAS_LEMBRETE_CONTAGEM ? "#b45309" : COLORS.primaryDark}
         />
       </div>
 

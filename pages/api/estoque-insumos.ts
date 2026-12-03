@@ -63,12 +63,18 @@ export default withApiErrorHandling(async function handler(
           categoria: true,
           conteudoEmbalagem: true,
           quantidadeCompra: true,
-          fornecedor: { select: { id: true, nome: true } },
+          fornecedor: { select: { id: true, nome: true, contato: true } },
         },
         orderBy: { name: "asc" },
       }),
     ]);
-    return res.status(200).json({ inicio, insumos });
+    // Última contagem (para o lembrete de contar a cada 20–30 dias).
+    const ultima = await prisma.movimentoInsumo.findFirst({
+      where: { tipo: "ajuste" },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
+    });
+    return res.status(200).json({ inicio, insumos, ultimaContagem: ultima?.createdAt ?? inicio });
   }
 
   // "Abri N embalagens" (só insumos controlados por embalagem).

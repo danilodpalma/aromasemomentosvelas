@@ -12,6 +12,7 @@ import Link from "next/link";
 import { useAuth } from "../context";
 import { diffDays, todayDay } from "../lib/relatorios";
 import { metaDoMes, progressoMeta, type Metas } from "../lib/metas";
+import { DIAS_LEMBRETE_CONTAGEM, diasDesde } from "../lib/listaCompras";
 import {
   summarizeVendas,
   summarizeByProduct,
@@ -393,13 +394,22 @@ export default function Dashboard() {
     useState<MarginBands>(DEFAULT_MARGIN_BANDS);
   const [metas, setMetas] = useState<Metas>({});
   // Alertas de estoque: insumos abaixo do mínimo e unidades a produzir (encomendas).
-  const [alertasEstoque, setAlertasEstoque] = useState({ insumosAbaixo: 0, aProduzir: 0, modelosAProduzir: 0 });
+  const [alertasEstoque, setAlertasEstoque] = useState({
+    insumosAbaixo: 0,
+    aProduzir: 0,
+    modelosAProduzir: 0,
+    // Dias desde a última contagem (null = controle ainda não começou).
+    diasContagemInsumos: null as number | null,
+    diasContagemProntos: null as number | null,
+  });
 
   useEffect(() => {
     Promise.all([authFetch("/api/estoque-insumos"), authFetch("/api/estoque-prontos")])
       .then(async ([insumosRes, prontosRes]) => {
-        const insumos = insumosRes.ok ? (await insumosRes.json()).insumos ?? [] : [];
-        const prontos = prontosRes.ok ? (await prontosRes.json()).modelos ?? [] : [];
+        const insumosData = insumosRes.ok ? await insumosRes.json() : {};
+        const prontosData = prontosRes.ok ? await prontosRes.json() : {};
+        const insumos = insumosData.insumos ?? [];
+        const prontos = prontosData.modelos ?? [];
         const negativos = prontos.filter((m: { saldo: number }) => m.saldo < 0);
         setAlertasEstoque({
           insumosAbaixo: insumos.filter(
@@ -412,6 +422,8 @@ export default function Dashboard() {
           ).length,
           aProduzir: negativos.reduce((soma: number, m: { saldo: number }) => soma - m.saldo, 0),
           modelosAProduzir: negativos.length,
+          diasContagemInsumos: insumosData.inicio ? diasDesde(insumosData.ultimaContagem) : null,
+          diasContagemProntos: prontosData.inicio ? diasDesde(prontosData.ultimaContagem) : null,
         });
       })
       .catch((error) => console.error("Falha ao carregar alertas de estoque:", error));
@@ -782,7 +794,10 @@ export default function Dashboard() {
         )
       )}
 
-      {(alertasEstoque.insumosAbaixo > 0 || alertasEstoque.aProduzir > 0) && (
+      {(alertasEstoque.insumosAbaixo > 0 ||
+        alertasEstoque.aProduzir > 0 ||
+        (alertasEstoque.diasContagemInsumos ?? 0) >= DIAS_LEMBRETE_CONTAGEM ||
+        (alertasEstoque.diasContagemProntos ?? 0) >= DIAS_LEMBRETE_CONTAGEM) && (
         <div
           role="status"
           style={{
@@ -809,8 +824,24 @@ export default function Dashboard() {
           {alertasEstoque.insumosAbaixo > 0 && (
             <span>
               ⚠ <strong>{alertasEstoque.insumosAbaixo}</strong> insumo(s) abaixo do estoque mínimo ·{" "}
+              <Link href="/lista-compras" style={{ color: "#92400e", fontWeight: 700 }}>
+                ver lista de compras
+              </Link>
+            </span>
+          )}
+          {(alertasEstoque.diasContagemInsumos ?? 0) >= DIAS_LEMBRETE_CONTAGEM && (
+            <span>
+              🗓 A última contagem de <strong>insumos</strong> foi há {alertasEstoque.diasContagemInsumos} dias ·{" "}
               <Link href="/estoque" style={{ color: "#92400e", fontWeight: 700 }}>
-                ver saldo de insumos
+                contar agora
+              </Link>
+            </span>
+          )}
+          {(alertasEstoque.diasContagemProntos ?? 0) >= DIAS_LEMBRETE_CONTAGEM && (
+            <span>
+              🗓 A última contagem de <strong>produtos prontos</strong> foi há {alertasEstoque.diasContagemProntos} dias ·{" "}
+              <Link href="/estoque-prontos" style={{ color: "#92400e", fontWeight: 700 }}>
+                contar agora
               </Link>
             </span>
           )}

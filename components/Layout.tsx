@@ -36,6 +36,7 @@ const menuItems: MenuItem[] = [
     children: [
       { href: "/producao", label: "Produção" },
       { href: "/estoque-prontos", label: "Produtos prontos" },
+      { href: "/lista-compras", label: "Lista de compras" },
       { href: "/compras", label: "Compras" },
       { href: "/estoque", label: "Saldo de insumos" },
     ],

@@ -53,8 +53,14 @@ export default withApiErrorHandling(async function handler(
     ]);
     // "Dá para produzir" só faz sentido depois da contagem inicial de insumos.
     const saldoInsumo = new Map(insumos.map((i) => [chaveInsumo(i.name), i.stock]));
+    const ultima = await prisma.movimentoEstoque.findFirst({
+      where: { tipo: "ajuste" },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
+    });
     return res.status(200).json({
       inicio,
+      ultimaContagem: ultima?.createdAt ?? inicio,
       controleInsumos: Boolean(inicioInsumos),
       modelos: modelos.map((m) => {
         const capacidade = inicioInsumos ? capacidadeProducao(consumoInsumos(m), saldoInsumo) : null;
