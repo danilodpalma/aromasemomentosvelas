@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { prisma } from "../../lib/prisma";
 import { withApiErrorHandling } from "../../lib/api";
 import { requireDataAccess } from "../../lib/auth";
+import { exigirMotivo, registrarExclusao } from "../../lib/exclusoesDb";
 import {
   describeModeloUsage,
   renameModeloReferences,
@@ -190,6 +191,7 @@ export default withApiErrorHandling(async function handler(
   }
 
   if (req.method === "DELETE" && id) {
+    const motivo = exigirMotivo(req);
     const existing = await prisma.modelo.findUnique({ where: { id } });
     if (!existing)
       return res.status(404).json({ error: "Modelo não encontrado." });
@@ -201,7 +203,16 @@ export default withApiErrorHandling(async function handler(
       });
     }
 
-    await prisma.modelo.delete({ where: { id } });
+    await prisma.$transaction(async (tx) => {
+      await tx.modelo.delete({ where: { id } });
+      await registrarExclusao(tx, req, {
+        entidade: "modelo",
+        registroId: id,
+        descricao: `Modelo ${existing.nome}`,
+        motivo,
+        dados: existing,
+      });
+    });
     return res.status(204).end();
   }
 

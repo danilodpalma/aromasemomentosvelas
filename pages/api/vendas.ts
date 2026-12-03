@@ -6,6 +6,10 @@ import { calcularCustoModelo } from "../../lib/custos";
 import { chaveNome } from "../../lib/clientes";
 import { resolverClienteDaVenda } from "../../lib/clientesDb";
 import { removerEstoqueDaVenda, sincronizarEstoqueDaVenda } from "../../lib/estoqueDb";
+import { exigirMotivo, registrarExclusao } from "../../lib/exclusoesDb";
+
+const dia = (d: Date | string) => new Date(d).toISOString().slice(0, 10).split("-").reverse().join("/");
+const reais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 /**
  * Custo total de fabricação de 1 unidade de cada modelo, com os preços de
@@ -293,7 +297,8 @@ export default withApiErrorHandling(async function handler(
   }
 
   if (req.method === "DELETE" && id) {
-    const existing = await prisma.venda.findUnique({ where: { id } });
+    const motivo = exigirMotivo(req);
+    const existing = await prisma.venda.findUnique({ where: { id }, include: { itens: true } });
     if (!existing) {
       return res.status(404).json({ error: "Venda não encontrada." });
     }
@@ -302,6 +307,17 @@ export default withApiErrorHandling(async function handler(
       await transaction.vendaItem.deleteMany({ where: { vendaId: id } });
       await removerEstoqueDaVenda(transaction, id);
       await transaction.venda.delete({ where: { id } });
+      await registrarExclusao(transaction, req, {
+        entidade: "venda",
+        registroId: id,
+        descricao: `Venda de ${existing.cliente} · ${dia(existing.dataVenda)} · ${reais(existing.total)} · ${(
+          existing.itens.length ? existing.itens : [{ quantidade: existing.quantidade, modeloVela: existing.modeloVela }]
+        )
+          .map((item) => `${item.quantidade}x ${item.modeloVela}`)
+          .join(", ")}`,
+        motivo,
+        dados: existing,
+      });
     });
     return res.status(200).json({ message: "Venda excluída com sucesso." });
   }

@@ -5,6 +5,10 @@ import { authFetch } from "../lib/apiClient";
 import { COLORS } from "../styles/theme";
 import CompraForm, { CompraFormState } from "../components/compras/CompraForm";
 import CompraTable from "../components/compras/CompraTable";
+import { useExclusao } from "../components/ConfirmarExclusao";
+
+const diaBr = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
+const reaisBr = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 type Insumo = {
   id: number;
@@ -55,6 +59,7 @@ type Compra = {
 
 export default function Compras() {
   const { canEdit, canDelete } = useAuth();
+  const { pedirExclusao, janelaExclusao } = useExclusao(authFetch);
   const [insumos, setInsumos] = useState<Insumo[]>([]);
   const [form, setForm] = useState({
     data: "",
@@ -297,19 +302,27 @@ export default function Compras() {
     });
   }
 
-  async function deleteCompra(id: number) {
-    if (!confirm("Tem certeza que deseja excluir este lançamento?")) return;
-    const res = await authFetch(`/api/compras?id=${id}`, { method: "DELETE" });
-    if (!res.ok) {
-      setMessage("Erro ao excluir lançamento.");
-      return;
-    }
-    setCompras((prev) => prev.filter((item) => item.id !== id));
-    setMessage("Lançamento excluído com sucesso.");
+  function deleteCompra(id: number) {
+    const compra = compras.find((item) => item.id === id);
+    pedirExclusao({
+      alvo: {
+        titulo: "Excluir lançamento",
+        descricao: compra
+          ? `${compra.tipoLancamento}${compra.descricao ? ` · ${compra.descricao}` : ""} · ${reaisBr(Number(compra.valor) || 0)} · ${diaBr(String(compra.data))}`
+          : "Lançamento de compra/despesa",
+        botao: "Excluir lançamento",
+      },
+      url: `/api/compras?id=${id}`,
+      aoExcluir: () => {
+        setCompras((prev) => prev.filter((item) => item.id !== id));
+        setMessage("Lançamento excluído com sucesso.");
+      },
+    });
   }
 
   return (
     <div>
+      {janelaExclusao}
       <h2 style={{ marginBottom: 6, color: COLORS.primaryDark }}>
         Compras e despesas
       </h2>

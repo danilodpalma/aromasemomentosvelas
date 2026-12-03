@@ -10,6 +10,7 @@ import DateInput from "../components/DateInput";
 import { consumoInsumos, type ModeloCusto } from "../lib/custos";
 import { consumoDaProducao, encomendasForaDaFila, formatarQuantidade, situacaoDoSaldo } from "../lib/estoque";
 import { todayDay } from "../lib/relatorios";
+import { useExclusao } from "../components/ConfirmarExclusao";
 
 type Modelo = ModeloCusto & { id: number; nome: string; ativo: boolean };
 
@@ -107,6 +108,7 @@ const smallButton = (background: string): React.CSSProperties => ({
 
 export default function ProducaoPage() {
   const { canEdit, canDelete } = useAuth();
+  const { pedirExclusao, janelaExclusao } = useExclusao(authFetch);
   const [modelos, setModelos] = useState<Modelo[]>([]);
   const [producoes, setProducoes] = useState<Producao[]>([]);
   const [modelosEstoque, setModelosEstoque] = useState<Array<{ id: number; nome: string; saldo: number }>>([]);
@@ -225,23 +227,23 @@ export default function ProducaoPage() {
     await carregar();
   }
 
-  async function excluir(producao: Producao) {
-    const aviso =
-      producao.status === "em_producao"
-        ? `Excluir a produção de ${producao.quantidade} × ${producao.modelo.nome}? (Ainda não entrou no estoque.)`
-        : `Excluir a produção concluída de ${producao.quantidade} × ${producao.modelo.nome}? ` +
-          "Essas unidades saem do estoque de produtos prontos.";
-    if (!window.confirm(aviso)) return;
-    const res = await authFetch(`/api/producao?id=${producao.id}`, { method: "DELETE" });
-    if (!res.ok) {
-      setMensagem({ texto: await lerErro(res, "Não foi possível excluir."), erro: true });
-      return;
-    }
-    setMensagem({
-      texto: producao.status === "em_producao" ? "Produção excluída." : "Produção excluída e estoque ajustado.",
-      erro: false,
+  function excluir(producao: Producao) {
+    const concluida = producao.status === "concluida";
+    pedirExclusao({
+      alvo: {
+        titulo: "Excluir produção",
+        descricao: `${producao.quantidade} × ${producao.modelo.nome} · ${concluida ? "concluída" : "em produção"} · ${formatDia(producao.data)}`,
+        aviso: concluida
+          ? "Essas unidades saem do estoque de produtos prontos."
+          : "Ainda não entrou no estoque: nada muda no estoque.",
+        botao: "Excluir produção",
+      },
+      url: `/api/producao?id=${producao.id}`,
+      aoExcluir: async () => {
+        setMensagem({ texto: concluida ? "Produção excluída e estoque ajustado." : "Produção excluída.", erro: false });
+        await carregar();
+      },
     });
-    await carregar();
   }
 
   function alternar(id: number) {
@@ -255,6 +257,7 @@ export default function ProducaoPage() {
 
   return (
     <div>
+      {janelaExclusao}
       <h2>Produção</h2>
       <p>
         Lance a produção (lote para feira ou encomenda). Ela fica <strong>em produção</strong>; ao concluir, entra no

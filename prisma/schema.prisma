@@ -271,3 +271,20 @@ model MovimentoEstoque {
   @@index([vendaId])
   @@index([producaoId])
 }
+
+// Registro de tudo que foi excluído: o quê, por quê, quem e quando, com uma
+// cópia dos dados (para consultar ou recriar se foi engano).
+model Exclusao {
+  id           Int      @id @default(autoincrement())
+  entidade     String
+  registroId   Int?
+  descricao    String
+  motivo       String
+  dados        Json
+  usuarioEmail String?
+  usuarioNome  String?
+  createdAt    DateTime @default(now())
+
+  @@index([entidade])
+  @@index([createdAt])
+}

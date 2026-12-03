@@ -2,6 +2,10 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { prisma } from "../../lib/prisma";
 import { withApiErrorHandling } from "../../lib/api";
 import { requireDataAccess } from "../../lib/auth";
+import { exigirMotivo, registrarExclusao } from "../../lib/exclusoesDb";
+
+const dia = (d: Date | string) => new Date(d).toISOString().slice(0, 10).split("-").reverse().join("/");
+const reais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 function toNumber(value: unknown, fallback = 0) {
   const parsed = Number(value);
@@ -272,6 +276,7 @@ export default withApiErrorHandling(async function handler(
       return res.status(400).json({ error: "ID da compra é obrigatório." });
     }
 
+    const motivo = exigirMotivo(req);
     const compra = await prisma.compra.findUnique({
       where: { id },
       include: { itens: true },
@@ -280,8 +285,19 @@ export default withApiErrorHandling(async function handler(
       return res.status(404).json({ error: "Compra não encontrada." });
     }
 
-    await prisma.compraItem.deleteMany({ where: { compraId: id } });
-    await prisma.compra.delete({ where: { id } });
+    await prisma.$transaction(async (tx) => {
+      await tx.compraItem.deleteMany({ where: { compraId: id } });
+      await tx.compra.delete({ where: { id } });
+      await registrarExclusao(tx, req, {
+        entidade: "compra",
+        registroId: id,
+        descricao: `${compra.tipoLancamento}${
+          compra.descricao || compra.categoria ? ` · ${compra.descricao || compra.categoria}` : ""
+        } · ${reais(compra.valor)} · ${dia(compra.data)}`,
+        motivo,
+        dados: compra,
+      });
+    });
     return res.status(200).json({ success: true });
   }
 

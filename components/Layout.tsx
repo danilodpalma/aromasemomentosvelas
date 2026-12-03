@@ -45,6 +45,7 @@ const menuItems: MenuItem[] = [
     children: [
       { href: "/parametros", label: "Parâmetros" },
       { href: "/usuarios", label: "Usuários", adminOnly: true },
+      { href: "/exclusoes", label: "Exclusões", adminOnly: true },
     ],
   },
 ];

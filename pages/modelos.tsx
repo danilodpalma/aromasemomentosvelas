@@ -5,6 +5,7 @@ import { authFetch } from "../lib/apiClient";
 import { COLORS } from "../styles/theme";
 import ModeloForm, { ModeloFormState } from "../components/modelos/ModeloForm";
 import ModeloTable from "../components/modelos/ModeloTable";
+import { useExclusao } from "../components/ConfirmarExclusao";
 
 type Insumo = {
   id: number;
@@ -57,6 +58,7 @@ type Modelo = {
 
 export default function Modelos() {
   const { canEdit, canDelete } = useAuth();
+  const { pedirExclusao, janelaExclusao } = useExclusao(authFetch);
   const nomeInputRef = useRef<HTMLInputElement>(null);
   const [modelos, setModelos] = useState<Modelo[]>([]);
   const [insumos, setInsumos] = useState<Insumo[]>([]);
@@ -140,26 +142,20 @@ export default function Modelos() {
     const item = modelos.find((m) => m.id === id);
     if (!item) return;
 
-    const confirmed = window.confirm(`Excluir o modelo "${item.nome}"?`);
-    if (!confirmed) return;
-
-    try {
-      const response = await authFetch(`/api/modelos?id=${id}`, {
-        method: "DELETE",
-      });
-      if (response.ok || response.status === 204) {
+    pedirExclusao({
+      alvo: {
+        titulo: "Excluir modelo",
+        descricao: `Modelo ${item.nome}`,
+        aviso: "Modelo usado em vendas, kits ou produções não pode ser excluído: desative-o.",
+        botao: "Excluir modelo",
+      },
+      url: `/api/modelos?id=${id}`,
+      aoExcluir: () => {
         setModelos((prev) => prev.filter((m) => m.id !== id));
-        if (editingId === id) {
-          resetForm(true);
-        }
+        if (editingId === id) resetForm(true);
         setMessage("Modelo excluído com sucesso.");
-      } else {
-        const data = await response.json().catch(() => ({}));
-        setMessage(data.error || "Erro ao excluir modelo.");
-      }
-    } catch {
-      setMessage("Erro inesperado ao excluir modelo.");
-    }
+      },
+    });
   }
 
   useEffect(() => {
@@ -490,6 +486,7 @@ export default function Modelos() {
 
   return (
     <div>
+      {janelaExclusao}
       <h2>Modelos</h2>
       <p>
         Cadastre os modelos usados para produção. Esses dados serão base para o

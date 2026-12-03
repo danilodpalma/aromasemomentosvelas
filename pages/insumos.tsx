@@ -5,6 +5,7 @@ import { authFetch } from "../lib/apiClient";
 import { COLORS } from "../styles/theme";
 import InsumoForm, { InsumoFormState } from "../components/insumos/InsumoForm";
 import InsumoTable from "../components/insumos/InsumoTable";
+import { useExclusao } from "../components/ConfirmarExclusao";
 
 type Insumo = {
   id: number;
@@ -27,6 +28,7 @@ type Parameter = {
 
 export default function Insumos() {
   const { canEdit, canDelete } = useAuth();
+  const { pedirExclusao, janelaExclusao } = useExclusao(authFetch);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const [insumos, setInsumos] = useState<Insumo[]>([]);
   const [unitOptions, setUnitOptions] = useState<Parameter[]>([]);
@@ -93,26 +95,20 @@ export default function Insumos() {
     const item = insumos.find((i) => i.id === id);
     if (!item) return;
 
-    const confirmed = window.confirm(`Excluir o insumo "${item.name}"?`);
-    if (!confirmed) return;
-
-    try {
-      const response = await authFetch(`/api/products?id=${id}`, {
-        method: "DELETE",
-      });
-      if (response.ok || response.status === 204) {
+    pedirExclusao({
+      alvo: {
+        titulo: "Excluir insumo",
+        descricao: `Insumo ${item.name}`,
+        aviso: "Insumo usado em modelos não pode ser excluído: desative-o.",
+        botao: "Excluir insumo",
+      },
+      url: `/api/products?id=${id}`,
+      aoExcluir: () => {
         setInsumos((prev) => prev.filter((i) => i.id !== id));
-        if (editingId === id) {
-          resetForm(true);
-        }
+        if (editingId === id) resetForm(true);
         setMessage("Insumo excluído com sucesso.");
-      } else {
-        const data = await response.json().catch(() => ({}));
-        setMessage(data.error || "Erro ao excluir insumo.");
-      }
-    } catch {
-      setMessage("Erro inesperado ao excluir insumo.");
-    }
+      },
+    });
   }
 
   useEffect(() => {
@@ -315,6 +311,7 @@ export default function Insumos() {
 
   return (
     <div>
+      {janelaExclusao}
       <h2>Insumos</h2>
       <p>Cadastre seus insumos como na planilha.</p>
 
