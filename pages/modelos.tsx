@@ -36,6 +36,7 @@ type Modelo = {
   essenciaNome?: string;
   pavio?: string;
   pavioCm?: number | null;
+  embalagens?: { quantidade: number; insumo: { name: string; unitCost: number } }[];
   coranteNome?: string;
   coranteGr: number;
   recipiente?: string;
@@ -547,6 +548,11 @@ export default function Modelos() {
             startNew={startNew}
             resetForm={resetForm}
             handleProductTypeChange={handleProductTypeChange}
+            embalagensVinculadas={(modelos.find((m) => m.id === editingId)?.embalagens ?? []).map((e) => ({
+              nome: e.insumo.name,
+              quantidade: e.quantidade,
+              custo: e.insumo.unitCost,
+            }))}
           />
         )}
 

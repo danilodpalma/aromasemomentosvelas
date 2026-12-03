@@ -20,6 +20,8 @@ export default withApiErrorHandling(async function handler(
   if (req.method === "GET") {
     const modelos = await prisma.modelo.findMany({
       orderBy: { createdAt: "desc" },
+      // Embalagens vinculadas (cadastro do insumo de embalagem), só leitura.
+      include: { embalagens: { select: { quantidade: true, insumo: { select: { name: true, unitCost: true } } } } },
     });
     return res.status(200).json(modelos);
   }

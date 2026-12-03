@@ -1,4 +1,4 @@
-import { RefObject } from "react";
+import { RefObject, useState } from "react";
 import { formatCurrencyInput, sanitizeCurrencyInput } from "../../lib/currency";
 import { COLORS } from "../../styles/theme";
 import { CATEGORIAS_INSUMO, CONTROLES, type CategoriaInsumo, type ControleInsumo } from "../../lib/estoqueInsumos";
@@ -23,7 +23,12 @@ export type InsumoFormState = {
   fornecedorId: string;
   /** Recipiente: comprimento de pavio sugerido (cm). */
   pavioSugeridoCm: string;
+  /** Embalagem: produtos que saem nela (modelo ou kit) e quantas por produto. */
+  produtos: ProdutoDaEmbalagem[];
 };
+
+export type ProdutoDaEmbalagem = { tipo: "modelo" | "kit"; id: number; quantidade: string };
+export type OpcaoProduto = { tipo: "modelo" | "kit"; id: number; nome: string };
 
 export const CAMPOS_ESTOQUE_VAZIOS = {
   controle: "sem_controle" as ControleInsumo,
@@ -34,6 +39,7 @@ export const CAMPOS_ESTOQUE_VAZIOS = {
   quantidadeCompra: "",
   fornecedorId: "",
   pavioSugeridoCm: "",
+  produtos: [] as ProdutoDaEmbalagem[],
 };
 
 type Parameter = {
@@ -50,6 +56,7 @@ type Props = {
   unitOptions: Parameter[];
   productTypeOptions: Parameter[];
   fornecedores: { id: number; nome: string }[];
+  produtosOpcoes: OpcaoProduto[];
   nameInputRef: RefObject<HTMLInputElement>;
   onSubmit: (event: React.FormEvent) => void;
   onStartNew: () => void;
@@ -64,6 +71,7 @@ export default function InsumoForm({
   unitOptions,
   productTypeOptions,
   fornecedores,
+  produtosOpcoes,
   nameInputRef,
   onSubmit,
   onStartNew,
@@ -423,6 +431,13 @@ export default function InsumoForm({
               </select>
             </Campo>
           </div>
+          {form.categoria === "embalagem" && (
+            <ProdutosDaEmbalagem
+              opcoes={produtosOpcoes}
+              selecionados={form.produtos}
+              onChange={(produtos) => setForm({ ...form, produtos })}
+            />
+          )}
         </fieldset>
         {formMode === "edit" && (
           <label style={{ display: "block", marginBottom: 12 }}>
@@ -537,5 +552,102 @@ function Campo({ rotulo, ajuda, children }: { rotulo: string; ajuda?: string; ch
       {children}
       {ajuda && <span style={{ display: "block", marginTop: 4, fontSize: 11.5, color: COLORS.grayText }}>{ajuda}</span>}
     </label>
+  );
+}
+
+/**
+ * Embalagem → produtos que saem nela. A caixa do modelo sai ao concluir a
+ * produção; a do kit, na venda do kit. Sacolas/tags (variam por venda) ficam
+ * sem vínculo e são controladas por compra e contagem.
+ */
+function ProdutosDaEmbalagem({
+  opcoes,
+  selecionados,
+  onChange,
+}: {
+  opcoes: OpcaoProduto[];
+  selecionados: ProdutoDaEmbalagem[];
+  onChange: (produtos: ProdutoDaEmbalagem[]) => void;
+}) {
+  const [busca, setBusca] = useState("");
+  const chave = (p: { tipo: string; id: number }) => `${p.tipo}-${p.id}`;
+  const marcados = new Map(selecionados.map((p) => [chave(p), p]));
+  const termo = busca.trim().toLowerCase();
+  const visiveis = opcoes.filter((o) => !termo || o.nome.toLowerCase().includes(termo));
+
+  function alternar(opcao: OpcaoProduto) {
+    if (marcados.has(chave(opcao))) onChange(selecionados.filter((p) => chave(p) !== chave(opcao)));
+    else onChange([...selecionados, { tipo: opcao.tipo, id: opcao.id, quantidade: "1" }]);
+  }
+
+  return (
+    <div style={{ marginTop: 4 }}>
+      <span style={{ display: "block" }}>Usada nos produtos</span>
+      <span style={{ display: "block", fontSize: 11.5, color: COLORS.grayText, marginBottom: 6 }}>
+        Marque os produtos que saem nesta embalagem: no modelo, ela sai do estoque ao concluir a produção; no kit, na
+        venda do kit. Deixe sem nenhum para embalagens que variam (sacolas, tags, etiquetas).
+        {selecionados.length > 0 && <strong> {selecionados.length} selecionado(s).</strong>}
+      </span>
+      <input
+        value={busca}
+        placeholder="Buscar modelo ou kit..."
+        onChange={(e) => setBusca(e.target.value)}
+        style={{ ...campoEstoque, marginTop: 0, marginBottom: 6 }}
+      />
+      <div
+        style={{
+          maxHeight: 220,
+          overflowY: "auto",
+          border: "1px solid rgba(166, 116, 71, 0.3)",
+          borderRadius: 6,
+          background: COLORS.white,
+        }}
+      >
+        {visiveis.length === 0 ? (
+          <div style={{ padding: 8, color: COLORS.grayText }}>Nenhum produto encontrado.</div>
+        ) : (
+          visiveis.map((opcao) => {
+            const marcado = marcados.get(chave(opcao));
+            return (
+              <div
+                key={chave(opcao)}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  padding: "6px 8px",
+                  borderBottom: "1px solid rgba(166, 116, 71, 0.12)",
+                  background: marcado ? "rgba(34, 197, 94, 0.08)" : undefined,
+                }}
+              >
+                <label style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, cursor: "pointer" }}>
+                  <input type="checkbox" checked={Boolean(marcado)} onChange={() => alternar(opcao)} />
+                  <span>
+                    {opcao.tipo === "kit" ? "🎁 " : ""}
+                    {opcao.nome}
+                  </span>
+                </label>
+                {marcado && (
+                  <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12 }}>
+                    qtd
+                    <input
+                      inputMode="decimal"
+                      aria-label={`Quantidade por ${opcao.nome}`}
+                      value={marcado.quantidade}
+                      onChange={(e) =>
+                        onChange(
+                          selecionados.map((p) => (chave(p) === chave(opcao) ? { ...p, quantidade: e.target.value } : p)),
+                        )
+                      }
+                      style={{ width: 50, padding: "2px 4px", border: "1px solid rgb(167, 117, 75)", borderRadius: 4, textAlign: "right" }}
+                    />
+                  </label>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
   );
 }

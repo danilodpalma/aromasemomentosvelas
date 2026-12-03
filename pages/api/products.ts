@@ -38,6 +38,25 @@ function camposDeControle(body: any) {
   return dados;
 }
 
+/**
+ * Produtos que usam esta embalagem: [{ modeloId | kitId, quantidade }]. Só quando
+ * enviado (undefined = não mexe); a lista substitui a anterior.
+ */
+async function salvarProdutosDaEmbalagem(insumoId: number, body: any) {
+  if (!Array.isArray(body?.produtos)) return;
+  const linhas = body.produtos
+    .map((p: any) => ({
+      modeloId: Number(p?.modeloId) > 0 ? Number(p.modeloId) : null,
+      kitId: Number(p?.kitId) > 0 ? Number(p.kitId) : null,
+      quantidade: Number(p?.quantidade) > 0 ? Number(p.quantidade) : 1,
+    }))
+    .filter((p: { modeloId: number | null; kitId: number | null }) => (p.modeloId == null) !== (p.kitId == null));
+  await prisma.$transaction([
+    prisma.embalagemProduto.deleteMany({ where: { insumoId } }),
+    prisma.embalagemProduto.createMany({ data: linhas.map((l: object) => ({ ...l, insumoId })) }),
+  ]);
+}
+
 export default withApiErrorHandling(async function handler(
   req: NextApiRequest,
   res: NextApiResponse,
@@ -50,7 +69,10 @@ export default withApiErrorHandling(async function handler(
   if (req.method === "GET") {
     const insumos = await prisma.insumo.findMany({
       orderBy: [{ name: "asc" }, { createdAt: "desc" }],
-      include: { fornecedor: { select: { id: true, nome: true } } },
+      include: {
+        fornecedor: { select: { id: true, nome: true } },
+        embalagemProdutos: { select: { modeloId: true, kitId: true, quantidade: true } },
+      },
     });
     const parsed = insumos.map((item) => ({
       ...item,
@@ -105,6 +127,7 @@ export default withApiErrorHandling(async function handler(
       } as any,
     });
 
+    await salvarProdutosDaEmbalagem(insumo.id, req.body);
     return res.status(201).json({
       ...insumo,
       productTypes: insumo.productTypes ? JSON.parse(insumo.productTypes) : [],
@@ -172,6 +195,7 @@ export default withApiErrorHandling(async function handler(
       });
     });
 
+    await salvarProdutosDaEmbalagem(id, req.body);
     return res.status(200).json({
       ...updated,
       productTypes: updated.productTypes

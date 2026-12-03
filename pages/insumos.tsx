@@ -3,7 +3,11 @@ import { formatCurrencyInput, parseCurrencyInput } from "../lib/currency";
 import { useAuth } from "../context";
 import { authFetch } from "../lib/apiClient";
 import { COLORS } from "../styles/theme";
-import InsumoForm, { CAMPOS_ESTOQUE_VAZIOS, InsumoFormState } from "../components/insumos/InsumoForm";
+import InsumoForm, {
+  CAMPOS_ESTOQUE_VAZIOS,
+  InsumoFormState,
+  type OpcaoProduto,
+} from "../components/insumos/InsumoForm";
 import { converterQuantidade, sugerirControle, type CategoriaInsumo, type ControleInsumo } from "../lib/estoqueInsumos";
 import InsumoTable from "../components/insumos/InsumoTable";
 import { useExclusao } from "../components/ConfirmarExclusao";
@@ -26,6 +30,7 @@ type Insumo = {
   quantidadeCompra?: number | null;
   fornecedorId?: number | null;
   pavioSugeridoCm?: number | null;
+  embalagemProdutos?: { modeloId: number | null; kitId: number | null; quantidade: number }[];
 };
 
 type Parameter = {
@@ -42,6 +47,26 @@ export default function Insumos() {
   const [unitOptions, setUnitOptions] = useState<Parameter[]>([]);
   const [productTypeOptions, setProductTypeOptions] = useState<Parameter[]>([]);
   const [fornecedores, setFornecedores] = useState<{ id: number; nome: string; ativo: boolean }[]>([]);
+  const [produtosOpcoes, setProdutosOpcoes] = useState<OpcaoProduto[]>([]);
+
+  // Modelos e kits ativos, para "Usada nos produtos" das embalagens.
+  useEffect(() => {
+    Promise.all([authFetch("/api/modelos"), authFetch("/api/kits")])
+      .then(async ([modelosRes, kitsRes]) => {
+        const modelos = modelosRes.ok ? await modelosRes.json() : [];
+        const kits = kitsRes.ok ? (await kitsRes.json()).kits ?? [] : [];
+        const opcoes: OpcaoProduto[] = [
+          ...modelos
+            .filter((m: { ativo: boolean }) => m.ativo)
+            .map((m: { id: number; nome: string }) => ({ tipo: "modelo" as const, id: m.id, nome: m.nome })),
+          ...kits
+            .filter((k: { ativo: boolean }) => k.ativo)
+            .map((k: { id: number; nome: string }) => ({ tipo: "kit" as const, id: k.id, nome: k.nome })),
+        ];
+        setProdutosOpcoes(opcoes.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")));
+      })
+      .catch((error) => console.error("Falha ao carregar produtos:", error));
+  }, []);
   const [formMode, setFormMode] = useState<"create" | "edit" | "idle">("idle");
   const [form, setForm] = useState<InsumoFormState>({
     name: "",
@@ -271,6 +296,11 @@ export default function Insumos() {
       quantidadeCompra: item.quantidadeCompra != null ? String(item.quantidadeCompra).replace(".", ",") : "",
       fornecedorId: item.fornecedorId ? String(item.fornecedorId) : "",
       pavioSugeridoCm: item.pavioSugeridoCm != null ? String(item.pavioSugeridoCm).replace(".", ",") : "",
+      produtos: (item.embalagemProdutos ?? []).map((p) => ({
+        tipo: p.kitId ? ("kit" as const) : ("modelo" as const),
+        id: (p.kitId ?? p.modeloId) as number,
+        quantidade: String(p.quantidade).replace(".", ","),
+      })),
     });
     setMessage("Edição de insumo ativa. Faça as alterações e salve.");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -328,6 +358,15 @@ export default function Insumos() {
           quantidadeCompra: converterQuantidade(form.quantidadeCompra, form.unit),
           fornecedorId: form.fornecedorId ? Number(form.fornecedorId) : null,
           pavioSugeridoCm: converterQuantidade(form.pavioSugeridoCm, null),
+          // Só embalagem tem produtos vinculados (outra categoria limpa os vínculos).
+          produtos:
+            form.categoria === "embalagem"
+              ? form.produtos.map((p) => ({
+                  modeloId: p.tipo === "modelo" ? p.id : null,
+                  kitId: p.tipo === "kit" ? p.id : null,
+                  quantidade: converterQuantidade(p.quantidade, null) ?? 1,
+                }))
+              : [],
         }),
       });
 
@@ -392,6 +431,7 @@ export default function Insumos() {
             form={form}
             setForm={setForm}
             fornecedores={fornecedores.filter((f) => f.ativo || String(f.id) === form.fornecedorId)}
+            produtosOpcoes={produtosOpcoes}
             unitOptions={unitOptions}
             productTypeOptions={productTypeOptions}
             nameInputRef={nameInputRef}

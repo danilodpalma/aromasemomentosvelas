@@ -8,6 +8,7 @@ export const TIPOS_MOVIMENTO_INSUMO = {
   producao: "Produção",
   ajuste: "Contagem",
   abertura: "Aberta",
+  venda: "Venda (kit)",
 } as const;
 
 export type TipoMovimentoInsumo = keyof typeof TIPOS_MOVIMENTO_INSUMO;

@@ -132,3 +132,31 @@ describe("relatório de kits vendidos", () => {
     expect(porKit["Vela X"]).toBeUndefined();
   });
 });
+
+describe("kits numa venda (para a caixa do kit)", () => {
+  it("conta kits pela composição, não itens", async () => {
+    const { contarKitsNaVenda } = await import("../lib/kits");
+    const composicoes = [
+      { nome: "Kit MM", itens: [{ modeloNome: "Vela MM", quantidade: 1 }, { modeloNome: "Sab MM", quantidade: 1 }] },
+      { nome: "Kit Sab", itens: [{ modeloNome: "Sab Paz", quantidade: 2 }, { modeloNome: "Sab Amor", quantidade: 2 }] },
+    ];
+    const r = contarKitsNaVenda(
+      [
+        { modeloVela: "Vela MM", quantidade: 3, kitNome: "Kit MM" },
+        { modeloVela: "Sab MM", quantidade: 3, kitNome: "Kit MM" },
+        { modeloVela: "Sab Paz", quantidade: 2, kitNome: "kit sab" },
+        { modeloVela: "Sab Amor", quantidade: 2, kitNome: "kit sab" },
+        { modeloVela: "Vela X", quantidade: 1, kitNome: null },
+      ],
+      composicoes,
+    );
+    expect(r.get("Kit MM")).toBe(3);
+    expect(r.get("kit sab")).toBe(1);
+    expect(r.size).toBe(2);
+  });
+
+  it("kit sem composição conhecida usa a menor quantidade", async () => {
+    const { contarKitsNaVenda } = await import("../lib/kits");
+    expect(contarKitsNaVenda([{ modeloVela: "A", quantidade: 2, kitNome: "Kit Antigo" }], []).get("Kit Antigo")).toBe(2);
+  });
+});

@@ -55,6 +55,8 @@ model Insumo {
   fornecedorId      Int?
   fornecedor        Fornecedor?  @relation(fields: [fornecedorId], references: [id])
   movimentos        MovimentoInsumo[]
+  // Embalagem: produtos (modelos/kits) que saem nela.
+  embalagemProdutos EmbalagemProduto[]
   createdAt         DateTime     @default(now())
   sales             Sale[]
   compraItems       CompraItem[]
@@ -97,6 +99,7 @@ model Modelo {
   margemLucro   Float
   createdAt     DateTime @default(now())
   kitItens      KitItem[]
+  embalagens    EmbalagemProduto[]
   producoes     Producao[]
   movimentos    MovimentoEstoque[]
 }
@@ -221,6 +224,7 @@ model Kit {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
   itens         KitItem[]
+  embalagens    EmbalagemProduto[]
 }
 
 model KitItem {
@@ -326,6 +330,8 @@ model MovimentoInsumo {
   tipo       String
   compraId   Int?
   producaoId Int?
+  // Venda de kit: a caixa do kit sai na venda (sem FK, como em MovimentoEstoque).
+  vendaId    Int?
   observacao String?
   createdAt  DateTime  @default(now())
   insumo     Insumo    @relation(fields: [insumoId], references: [id])
@@ -335,6 +341,7 @@ model MovimentoInsumo {
   @@index([insumoId])
   @@index([compraId])
   @@index([producaoId])
+  @@index([vendaId])
 }
 
 // Fornecedores de insumos e embalagens (nota média vem das compras avaliadas).
@@ -347,4 +354,21 @@ model Fornecedor {
   createdAt  DateTime @default(now())
   insumos    Insumo[]
   compras    Compra[]
+}
+
+// Embalagem (insumo da categoria "embalagem") usada por um produto: a caixa
+// do modelo sai ao concluir a produção; a do kit sai na venda do kit.
+model EmbalagemProduto {
+  id         Int     @id @default(autoincrement())
+  insumoId   Int
+  modeloId   Int?
+  kitId      Int?
+  quantidade Float   @default(1)
+  insumo     Insumo  @relation(fields: [insumoId], references: [id], onDelete: Cascade)
+  modelo     Modelo? @relation(fields: [modeloId], references: [id], onDelete: Cascade)
+  kit        Kit?    @relation(fields: [kitId], references: [id], onDelete: Cascade)
+
+  @@index([insumoId])
+  @@index([modeloId])
+  @@index([kitId])
 }

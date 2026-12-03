@@ -2,6 +2,8 @@
 // Estoque de insumos no banco (somente nas rotas de API). O saldo de cada
 // insumo (Insumo.stock) é sempre recalculado a partir dos movimentos.
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { contarKitsNaVenda } from "./kits";
+import { isCanceledStatus } from "./vendas";
 import { baixasDaProducao, chaveInsumo, compraDaEntrada, entradasDaCompra, quantidadeNoEstoque } from "./estoqueInsumos";
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -103,4 +105,67 @@ export async function abrirEmbalagens(db: Db, insumoId: number, quantidade: numb
     data: { data, insumoId, quantidade: -Math.abs(quantidade), tipo: "abertura", observacao: "Embalagem aberta" },
   });
   await recalcularEstoqueInsumos(db, [insumoId]);
+}
+
+/**
+ * Caixas dos kits vendidos: refaz as saídas de embalagem de uma venda (criar,
+ * editar). Só depois da contagem inicial de insumos, para vendas lançadas
+ * depois dela e não canceladas; só embalagens de controle exato.
+ */
+export async function sincronizarEmbalagensDaVenda(
+  db: Db,
+  venda: {
+    id: number;
+    createdAt: Date;
+    dataVenda: Date;
+    status: string;
+    itens: Array<{ modeloVela: string; quantidade: number; kitNome?: string | null }>;
+  },
+) {
+  const anteriores = await db.movimentoInsumo.findMany({ where: { vendaId: venda.id }, select: { insumoId: true } });
+  await db.movimentoInsumo.deleteMany({ where: { vendaId: venda.id } });
+  const afetados = anteriores.map((a) => a.insumoId);
+
+  const inicio = await inicioControleInsumos(db);
+  const temKit = venda.itens.some((i) => i.kitNome);
+  if (inicio && temKit && !isCanceledStatus(venda.status) && venda.createdAt.getTime() >= inicio.getTime()) {
+    const kits = await db.kit.findMany({
+      include: {
+        itens: { include: { modelo: { select: { nome: true } } } },
+        embalagens: { include: { insumo: { select: { id: true, controle: true } } } },
+      },
+    });
+    const vendidos = contarKitsNaVenda(
+      venda.itens,
+      kits.map((k) => ({ nome: k.nome, itens: k.itens.map((i) => ({ modeloNome: i.modelo.nome, quantidade: i.quantidade })) })),
+    );
+    const saidas = new Map<number, number>();
+    for (const [nomeKit, quantidade] of vendidos) {
+      const kit = kits.find((k) => k.nome.trim().toLowerCase() === nomeKit.trim().toLowerCase());
+      for (const embalagem of kit?.embalagens ?? []) {
+        if (embalagem.insumo.controle !== "exato") continue;
+        saidas.set(embalagem.insumoId, (saidas.get(embalagem.insumoId) ?? 0) + embalagem.quantidade * quantidade);
+      }
+    }
+    if (saidas.size) {
+      await db.movimentoInsumo.createMany({
+        data: [...saidas].map(([insumoId, quantidade]) => ({
+          data: venda.dataVenda,
+          insumoId,
+          quantidade: -quantidade,
+          tipo: "venda",
+          vendaId: venda.id,
+          observacao: "Embalagem de kit vendido",
+        })),
+      });
+      afetados.push(...saidas.keys());
+    }
+  }
+  await recalcularEstoqueInsumos(db, afetados);
+}
+
+export async function removerEmbalagensDaVenda(db: Db, vendaId: number) {
+  const anteriores = await db.movimentoInsumo.findMany({ where: { vendaId }, select: { insumoId: true } });
+  await db.movimentoInsumo.deleteMany({ where: { vendaId } });
+  await recalcularEstoqueInsumos(db, anteriores.map((a) => a.insumoId));
 }

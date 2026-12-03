@@ -78,6 +78,8 @@ type Props = {
   startNew: () => void;
   resetForm: (shouldClearMessage?: boolean) => void;
   handleProductTypeChange: (value: string) => void;
+  /** Embalagens vinculadas a este modelo (no cadastro do insumo), só leitura. */
+  embalagensVinculadas?: { nome: string; quantidade: number; custo: number }[];
 };
 
 export default function ModeloForm({
@@ -103,6 +105,7 @@ export default function ModeloForm({
   startNew,
   resetForm,
   handleProductTypeChange,
+  embalagensVinculadas = [],
 }: Props) {
   const fieldLabelStyle = {
     display: "block" as const,
@@ -899,6 +902,14 @@ export default function ModeloForm({
               }}
             />
           </label>
+          {embalagensVinculadas.length > 0 && (
+            <div style={{ fontSize: 12, color: COLORS.grayTextAlt, alignSelf: "end", paddingBottom: 4 }}>
+              📦 Embalagens vinculadas:{" "}
+              {embalagensVinculadas.map((e) => `${e.quantidade}× ${e.nome}`).join(", ")} · custo de referência R${" "}
+              {embalagensVinculadas.reduce((s, e) => s + e.quantidade * e.custo, 0).toFixed(2)}
+              <div style={{ color: COLORS.grayText }}>Saem do estoque ao concluir a produção. Vínculo feito no cadastro do insumo.</div>
+            </div>
+          )}
           <label style={{ display: "block" }}>
             Mão de Obra (R$)
             <input

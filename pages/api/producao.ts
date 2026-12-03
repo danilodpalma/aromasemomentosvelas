@@ -68,11 +68,25 @@ export default withApiErrorHandling(async function handler(
     if (req.body?.acao !== "concluir") throw new HttpError(400, "Ação inválida.");
     const concluidaEm = lerData(req.body?.data);
     const producao = await prisma.$transaction(async (tx) => {
-      const existente = await tx.producao.findUnique({ where: { id }, include: { modelo: true } });
+      const existente = await tx.producao.findUnique({
+        where: { id },
+        include: { modelo: { include: { embalagens: { include: { insumo: { select: { name: true, unit: true } } } } } } },
+      });
       if (!existente) throw new HttpError(404, "Produção não encontrada.");
       if (existente.status === "concluida") throw new HttpError(409, "Esta produção já foi concluída.");
-      // Consumo com as quantidades do modelo no dia da conclusão.
-      const consumos = consumoDaProducao(consumoInsumos(existente.modelo), existente.quantidade);
+      // Consumo com as quantidades do modelo no dia da conclusão + as embalagens
+      // vinculadas ao modelo (ex.: 1 caixa por vela).
+      const consumos = consumoDaProducao(
+        [
+          ...consumoInsumos(existente.modelo),
+          ...existente.modelo.embalagens.map((e) => ({
+            insumoNome: e.insumo.name,
+            quantidade: e.quantidade,
+            unidade: e.insumo.unit || "und",
+          })),
+        ],
+        existente.quantidade,
+      );
       await tx.producao.update({
         where: { id },
         data: {

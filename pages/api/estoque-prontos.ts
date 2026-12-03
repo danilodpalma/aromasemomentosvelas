@@ -47,7 +47,10 @@ export default withApiErrorHandling(async function handler(
       inicioDoControle(prisma),
       inicioControleInsumos(prisma),
       saldosPorModelo(prisma),
-      prisma.modelo.findMany({ orderBy: { nome: "asc" } }),
+      prisma.modelo.findMany({
+        orderBy: { nome: "asc" },
+        include: { embalagens: { include: { insumo: { select: { name: true } } } } },
+      }),
       // "Dá para produzir" considera só os insumos de controle exato.
       prisma.insumo.findMany({ where: { controle: "exato" }, select: { name: true, stock: true } }),
     ]);
@@ -63,7 +66,11 @@ export default withApiErrorHandling(async function handler(
       ultimaContagem: ultima?.createdAt ?? inicio,
       controleInsumos: Boolean(inicioInsumos),
       modelos: modelos.map((m) => {
-        const capacidade = inicioInsumos ? capacidadeProducao(consumoInsumos(m), saldoInsumo) : null;
+        const consumo = [
+          ...consumoInsumos(m),
+          ...m.embalagens.map((e) => ({ insumoNome: e.insumo.name, quantidade: e.quantidade })),
+        ];
+        const capacidade = inicioInsumos ? capacidadeProducao(consumo, saldoInsumo) : null;
         return {
           id: m.id,
           nome: m.nome,
