@@ -89,15 +89,20 @@ export async function renameModeloReferences(
 }
 
 export async function describeModeloUsage(nome: string) {
-  const [itens, vendas, kits] = await Promise.all([
+  const [itens, vendas, kits, producoes, movimentos] = await Promise.all([
     prisma.vendaItem.count({ where: { modeloVela: nome } }),
     prisma.venda.count({ where: { modeloVela: nome } }),
     prisma.kitItem.count({ where: { modelo: { nome } } }),
+    prisma.producao.count({ where: { modelo: { nome } } }),
+    prisma.movimentoEstoque.count({ where: { modelo: { nome } } }),
   ]);
   const total = Math.max(itens, vendas);
   const partes = [
     total ? `${total} venda(s)` : null,
     kits ? `${kits} kit(s)` : null,
+    producoes ? `${producoes} produção(ões)` : null,
+    // Movimentos sem produção = contagens de estoque.
+    movimentos && !producoes ? "no estoque de produtos prontos" : null,
   ].filter(Boolean);
   return partes.length ? partes.join(" e ") : null;
 }
