@@ -90,7 +90,6 @@ export default withApiErrorHandling(async function handler(
       active,
       productTypes,
       isBase,
-      stock,
     } = req.body;
 
     const existing = await prisma.insumo.findUnique({ where: { id } });
@@ -115,7 +114,8 @@ export default withApiErrorHandling(async function handler(
       ? baseUnitCost / 10
       : baseUnitCost;
 
-    const parsedStock = stock != null ? Number(stock) : existing.stock;
+    // O saldo do estoque não é editado aqui: vem dos movimentos (compras,
+    // produções e contagens em Estoque › Saldo de insumos).
 
     const novoNome = name ?? existing.name;
     // Atualiza o insumo e, se o nome mudou, os modelos que o citam, tudo junto.
@@ -135,9 +135,6 @@ export default withApiErrorHandling(async function handler(
             : existing.productTypes,
           isBase: isBase != null ? Boolean(isBase) : false,
           active: active != null ? Boolean(active) : existing.active,
-          stock: Number.isFinite(parsedStock)
-            ? Math.round(parsedStock)
-            : existing.stock,
         } as any,
       });
     });

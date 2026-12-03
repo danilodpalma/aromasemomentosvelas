@@ -37,7 +37,11 @@ model Insumo {
   productTypes      String?
   isBase            Boolean      @default(false)
   // Float: insumos em g/ml fracionados (ex.: 0,003 g de corante).
+  // Saldo = soma de MovimentoInsumo (recalculado a cada movimento).
   stock             Float        @default(0)
+  // Abaixo disso o insumo aparece como "abaixo do mínimo" (null = sem alerta).
+  estoqueMinimo     Float?
+  movimentos        MovimentoInsumo[]
   createdAt         DateTime     @default(now())
   sales             Sale[]
   compraItems       CompraItem[]
@@ -158,6 +162,7 @@ model Compra {
   status          String       @default("Pendente")
   createdAt       DateTime     @default(now())
   itens           CompraItem[]
+  movimentosInsumo MovimentoInsumo[]
 }
 
 model CompraItem {
@@ -234,6 +239,7 @@ model Producao {
   modelo     Modelo            @relation(fields: [modeloId], references: [id])
   consumos   ProducaoConsumo[]
   movimentos MovimentoEstoque[]
+  movimentosInsumo MovimentoInsumo[]
 
   @@index([modeloId])
 }
@@ -287,4 +293,26 @@ model Exclusao {
 
   @@index([entidade])
   @@index([createdAt])
+}
+
+// Entradas e saídas do estoque de insumos (mesma unidade do insumo: g, ml, und).
+// tipo: "compra" (+, compra Aprovada/Recebida), "producao" (−, ao concluir),
+// "ajuste" (contagem, ±). Insumo.stock = soma.
+model MovimentoInsumo {
+  id         Int       @id @default(autoincrement())
+  data       DateTime
+  insumoId   Int
+  quantidade Float
+  tipo       String
+  compraId   Int?
+  producaoId Int?
+  observacao String?
+  createdAt  DateTime  @default(now())
+  insumo     Insumo    @relation(fields: [insumoId], references: [id])
+  compra     Compra?   @relation(fields: [compraId], references: [id], onDelete: Cascade)
+  producao   Producao? @relation(fields: [producaoId], references: [id], onDelete: Cascade)
+
+  @@index([insumoId])
+  @@index([compraId])
+  @@index([producaoId])
 }

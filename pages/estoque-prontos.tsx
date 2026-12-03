@@ -8,7 +8,15 @@ import { COLORS } from "../styles/theme";
 import { useAuth } from "../context";
 import { situacaoDoSaldo, TIPOS_MOVIMENTO, type TipoMovimento } from "../lib/estoque";
 
-type ModeloEstoque = { id: number; nome: string; ativo: boolean; tipoProduto: string | null; saldo: number };
+type ModeloEstoque = {
+  id: number;
+  nome: string;
+  ativo: boolean;
+  tipoProduto: string | null;
+  saldo: number;
+  podeProduzir: number | null;
+  limitante: string | null;
+};
 
 type Movimento = {
   id: number;
@@ -121,6 +129,7 @@ export default function EstoqueProntos() {
   const { canEdit } = useAuth();
   const [modelos, setModelos] = useState<ModeloEstoque[]>([]);
   const [inicio, setInicio] = useState<string | null>(null);
+  const [controleInsumos, setControleInsumos] = useState(false);
   const [carregando, setCarregando] = useState(true);
   const [busca, setBusca] = useState("");
   const [mostrarAtivos, setMostrarAtivos] = useState(true);
@@ -138,6 +147,7 @@ export default function EstoqueProntos() {
       const data = await res.json();
       setModelos(data.modelos ?? []);
       setInicio(data.inicio ?? null);
+      setControleInsumos(Boolean(data.controleInsumos));
     } catch (error) {
       setMensagem({ texto: error instanceof Error ? error.message : "Falha ao carregar.", erro: true });
     } finally {
@@ -375,6 +385,7 @@ export default function EstoqueProntos() {
                   <th style={thStyle}>Tipo</th>
                   <th style={thStyle}>Disponível</th>
                   <th style={thStyle}>A produzir</th>
+                  {controleInsumos && !contando && <th style={thStyle}>Dá para produzir</th>}
                   <th style={thStyle}>{contando ? "Contado agora" : "Histórico"}</th>
                 </tr>
               </thead>
@@ -393,6 +404,20 @@ export default function EstoqueProntos() {
                         <td style={tdStyle}>
                           {s.aProduzir > 0 ? <span style={A_PRODUZIR}>⚠ {s.aProduzir}</span> : <span style={{ color: COLORS.grayText }}>—</span>}
                         </td>
+                        {controleInsumos && !contando && (
+                          <td style={tdStyle} title={m.limitante ? `Acaba primeiro: ${m.limitante}` : undefined}>
+                            {m.podeProduzir == null ? (
+                              "—"
+                            ) : (
+                              <span style={{ fontWeight: 700, color: m.podeProduzir === 0 ? "#b91c1c" : "#166534" }}>
+                                {m.podeProduzir}
+                              </span>
+                            )}
+                            {m.limitante && (
+                              <div style={{ fontSize: 10.5, color: COLORS.grayText }}>limita: {m.limitante}</div>
+                            )}
+                          </td>
+                        )}
                         <td style={tdStyle}>
                           {contando ? (
                             <input
@@ -419,7 +444,7 @@ export default function EstoqueProntos() {
                       </tr>
                       {!contando && movimentos && (
                         <tr>
-                          <td colSpan={5} style={{ ...tdStyle, background: "rgb(252, 250, 246)", textAlign: "left" }}>
+                          <td colSpan={controleInsumos ? 6 : 5} style={{ ...tdStyle, background: "rgb(252, 250, 246)", textAlign: "left" }}>
                             {movimentos === "carregando" ? (
                               "Carregando…"
                             ) : movimentos.length === 0 ? (

@@ -11,6 +11,9 @@ import { HttpError, requireDataAccess } from "../../lib/auth";
 import { ajustesDaContagem } from "../../lib/estoque";
 import { CATEGORIA_INICIO, inicioDoControle, saldosPorModelo } from "../../lib/estoqueDb";
 import { textoOpcional } from "../../lib/clientes";
+import { consumoInsumos } from "../../lib/custos";
+import { capacidadeProducao, chaveInsumo } from "../../lib/estoqueInsumos";
+import { inicioControleInsumos } from "../../lib/estoqueInsumosDb";
 
 export default withApiErrorHandling(async function handler(
   req: NextApiRequest,
@@ -40,17 +43,30 @@ export default withApiErrorHandling(async function handler(
   }
 
   if (req.method === "GET") {
-    const [inicio, saldos, modelos] = await Promise.all([
+    const [inicio, inicioInsumos, saldos, modelos, insumos] = await Promise.all([
       inicioDoControle(prisma),
+      inicioControleInsumos(prisma),
       saldosPorModelo(prisma),
-      prisma.modelo.findMany({
-        select: { id: true, nome: true, ativo: true, tipoProduto: true },
-        orderBy: { nome: "asc" },
-      }),
+      prisma.modelo.findMany({ orderBy: { nome: "asc" } }),
+      prisma.insumo.findMany({ select: { name: true, stock: true } }),
     ]);
+    // "Dá para produzir" só faz sentido depois da contagem inicial de insumos.
+    const saldoInsumo = new Map(insumos.map((i) => [chaveInsumo(i.name), i.stock]));
     return res.status(200).json({
       inicio,
-      modelos: modelos.map((m) => ({ ...m, saldo: saldos.get(m.id) ?? 0 })),
+      controleInsumos: Boolean(inicioInsumos),
+      modelos: modelos.map((m) => {
+        const capacidade = inicioInsumos ? capacidadeProducao(consumoInsumos(m), saldoInsumo) : null;
+        return {
+          id: m.id,
+          nome: m.nome,
+          ativo: m.ativo,
+          tipoProduto: m.tipoProduto,
+          saldo: saldos.get(m.id) ?? 0,
+          podeProduzir: capacidade?.unidades ?? null,
+          limitante: capacidade?.limitante ?? null,
+        };
+      }),
     });
   }
 

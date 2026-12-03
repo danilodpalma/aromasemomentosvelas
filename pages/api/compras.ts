@@ -3,6 +3,12 @@ import { prisma } from "../../lib/prisma";
 import { withApiErrorHandling } from "../../lib/api";
 import { requireDataAccess } from "../../lib/auth";
 import { exigirMotivo, registrarExclusao } from "../../lib/exclusoesDb";
+import { compraDaEntrada } from "../../lib/estoqueInsumos";
+import {
+  insumosDosMovimentos,
+  recalcularEstoqueInsumos,
+  sincronizarEstoqueDaCompra,
+} from "../../lib/estoqueInsumosDb";
 
 const dia = (d: Date | string) => new Date(d).toISOString().slice(0, 10).split("-").reverse().join("/");
 const reais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -35,16 +41,18 @@ function mapCompra(compra: any) {
   };
 }
 
+/**
+ * Custo médio do insumo (total comprado ÷ quantidade comprada). O saldo do
+ * estoque NÃO é mexido aqui: vem dos movimentos (sincronizarEstoqueDaCompra).
+ */
 async function applyInventoryEffect(
   insumoId: number,
   quantityDelta: number,
   costDelta: number,
-  status: string,
 ) {
   const insumo = await prisma.insumo.findUnique({ where: { id: insumoId } });
   if (!insumo) return;
 
-  const newStock = Math.max(0, Number(insumo.stock || 0) + quantityDelta);
   const newQuantity = Math.max(
     0,
     Number(insumo.purchasedQuantity || 0) + quantityDelta,
@@ -57,7 +65,6 @@ async function applyInventoryEffect(
   await prisma.insumo.update({
     where: { id: insumoId },
     data: {
-      stock: newStock,
       purchasedQuantity: newQuantity,
       purchaseCost: newCost,
       unitCost: newUnitCost,
@@ -132,29 +139,8 @@ export default withApiErrorHandling(async function handler(
           },
         });
 
-        if (["Aprovado", "Recebido"].includes(parsedStatus)) {
-          const currentStock = Number(insumo.stock || 0);
-          const currentPurchaseCost = Number(insumo.purchaseCost || 0);
-          const currentPurchasedQuantity = Number(
-            insumo.purchasedQuantity || 0,
-          );
-          const nextStock = currentStock + quantidade;
-          const nextPurchaseCost = currentPurchaseCost + custoTotal;
-          const nextPurchasedQuantity = currentPurchasedQuantity + quantidade;
-          const nextUnitCost =
-            nextPurchasedQuantity > 0
-              ? nextPurchaseCost / nextPurchasedQuantity
-              : 0;
-
-          await prisma.insumo.update({
-            where: { id: insumoId },
-            data: {
-              stock: nextStock,
-              purchaseCost: nextPurchaseCost,
-              purchasedQuantity: nextPurchasedQuantity,
-              unitCost: nextUnitCost,
-            },
-          });
+        if (compraDaEntrada(parsedStatus)) {
+          await applyInventoryEffect(insumoId, quantidade, custoTotal);
         }
       }
     }
@@ -163,6 +149,7 @@ export default withApiErrorHandling(async function handler(
       where: { id: compra.id },
       include: { itens: { include: { insumo: true } } },
     });
+    if (created) await sincronizarEstoqueDaCompra(prisma, created);
 
     return res.status(201).json(mapCompra(created));
   }
@@ -190,17 +177,16 @@ export default withApiErrorHandling(async function handler(
     }
 
     const parsedStatus = String(status || existing.status || "Pendente").trim();
-    const shouldAffectInventory = ["Aprovado", "Recebido"].includes(
-      parsedStatus,
-    );
+    const shouldAffectInventory = compraDaEntrada(parsedStatus);
 
-    if (existing.itens.length > 0 && shouldAffectInventory) {
+    // Desfaz o custo médio da versão anterior só se ela tinha dado entrada
+    // (antes dependia do status NOVO e deixava o custo inflado).
+    if (existing.itens.length > 0 && compraDaEntrada(existing.status)) {
       for (const item of existing.itens) {
         await applyInventoryEffect(
           item.insumoId,
           -Number(item.quantidade || 0),
           -Number(item.custoTotal || 0),
-          existing.status,
         );
       }
     }
@@ -248,12 +234,7 @@ export default withApiErrorHandling(async function handler(
         });
 
         if (shouldAffectInventory) {
-          await applyInventoryEffect(
-            insumoId,
-            quantidade,
-            custoTotal,
-            parsedStatus,
-          );
+          await applyInventoryEffect(insumoId, quantidade, custoTotal);
         }
       }
     }
@@ -262,6 +243,7 @@ export default withApiErrorHandling(async function handler(
       where: { id },
       include: { itens: { include: { insumo: true } } },
     });
+    if (updated) await sincronizarEstoqueDaCompra(prisma, updated);
 
     return res.status(200).json(mapCompra(updated));
   }
@@ -285,9 +267,19 @@ export default withApiErrorHandling(async function handler(
       return res.status(404).json({ error: "Compra não encontrada." });
     }
 
+    // Desfaz o custo médio (antes a exclusão não desfazia nada).
+    if (compraDaEntrada(compra.status)) {
+      for (const item of compra.itens) {
+        await applyInventoryEffect(item.insumoId, -Number(item.quantidade || 0), -Number(item.custoTotal || 0));
+      }
+    }
+    const insumosAfetados = await insumosDosMovimentos(prisma, { compraId: id });
+
     await prisma.$transaction(async (tx) => {
       await tx.compraItem.deleteMany({ where: { compraId: id } });
+      // As entradas no estoque saem junto (onDelete: Cascade).
       await tx.compra.delete({ where: { id } });
+      await recalcularEstoqueInsumos(tx, insumosAfetados);
       await registrarExclusao(tx, req, {
         entidade: "compra",
         registroId: id,
