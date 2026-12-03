@@ -4,6 +4,7 @@ import { useRouter } from "next/router";
 import { useAuth } from "../context";
 import { authFetch } from "../lib/apiClient";
 import { COLORS } from "../styles/theme";
+import { useExclusao } from "../components/ConfirmarExclusao";
 
 type UserRow = {
   id: number;
@@ -60,6 +61,7 @@ const actionButtonStyle: React.CSSProperties = {
 
 export default function Usuarios() {
   const { isAuthenticated, isAdmin, isLoading } = useAuth();
+  const { pedirExclusao, janelaExclusao } = useExclusao(authFetch);
   const router = useRouter();
 
   const [users, setUsers] = useState<UserRow[]>([]);
@@ -173,21 +175,22 @@ export default function Usuarios() {
     setMessage("");
   }
 
-  async function handleDelete(id: number) {
-    if (!confirm("Remover o acesso deste usuário?")) return;
-    try {
-      const res = await authFetch(`/api/users?id=${id}`, { method: "DELETE" });
-      if (res.ok || res.status === 204) {
+  function handleDelete(id: number) {
+    const usuario = users.find((u) => u.id === id);
+    pedirExclusao({
+      alvo: {
+        titulo: "Remover usuário",
+        descricao: usuario ? `${usuario.name} (${usuario.email})` : "Usuário",
+        aviso: "A pessoa perde o acesso ao sistema.",
+        botao: "Remover acesso",
+      },
+      url: `/api/users?id=${id}`,
+      aoExcluir: () => {
         setUsers((prev) => prev.filter((u) => u.id !== id));
         if (editingId === id) cancelForm();
         setMessage("Usuário removido.");
-      } else {
-        const data = await res.json().catch(() => ({}));
-        setMessage(data.error || "Erro ao remover usuário.");
-      }
-    } catch {
-      setMessage("Erro inesperado ao remover usuário.");
-    }
+      },
+    });
   }
 
   if (isLoading || !isAuthenticated || !isAdmin) {
@@ -196,6 +199,7 @@ export default function Usuarios() {
 
   return (
     <div>
+      {janelaExclusao}
       <h2 style={{ marginBottom: 6, color: COLORS.primaryDark }}>Usuários</h2>
       <p style={{ marginTop: 0, color: COLORS.primaryDarkAlt }}>
         Cadastre quem pode acessar o sistema. O acesso é feito por e-mail e

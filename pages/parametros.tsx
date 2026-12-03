@@ -9,6 +9,8 @@ import {
   paymentGroupLabel,
   type PaymentGroup,
 } from "../lib/vendas";
+import { useExclusao } from "../components/ConfirmarExclusao";
+import { CATEGORIA_LABEL } from "../lib/exclusoes";
 
 type Parameter = {
   id: number;
@@ -43,6 +45,7 @@ const SINGLE_VALUE_CATEGORIES: Parameter["category"][] = [
 
 export default function Parametros() {
   const { canEdit, canDelete } = useAuth();
+  const { pedirExclusao, janelaExclusao } = useExclusao(authFetch);
   const [types, setTypes] = useState<Parameter[]>([]);
   const [name, setName] = useState("");
   const [category, setCategory] =
@@ -183,18 +186,23 @@ export default function Parametros() {
     }
   }
 
-  async function handleDelete(id: number) {
-    if (!confirm("Excluir esse parâmetro?")) return;
-    const res = await authFetch(`/api/productTypes?id=${id}`, {
-      method: "DELETE",
+  function handleDelete(id: number) {
+    const parametro = types.find((t) => t.id === id);
+    pedirExclusao({
+      alvo: {
+        titulo: "Excluir parâmetro",
+        descricao: parametro
+          ? `${CATEGORIA_LABEL[parametro.category] ?? parametro.category}: ${parametro.name}`
+          : "Parâmetro",
+        aviso: "Parâmetro em uso (por exemplo, forma de pagamento com vendas) não pode ser excluído.",
+        botao: "Excluir parâmetro",
+      },
+      url: `/api/productTypes?id=${id}`,
+      aoExcluir: () => {
+        setTypes((prev) => prev.filter((t) => t.id !== id));
+        setMessage("Parâmetro excluído.");
+      },
     });
-    if (res.ok || res.status === 204) {
-      setTypes((prev) => prev.filter((t) => t.id !== id));
-      setMessage("Excluído.");
-    } else {
-      const data = await res.json().catch(() => ({}));
-      setMessage(data.error || "Erro ao excluir.");
-    }
   }
 
   function startEdit(t: Parameter) {
@@ -489,6 +497,7 @@ export default function Parametros() {
 
   return (
     <div>
+      {janelaExclusao}
       <h2>Parâmetros</h2>
       <p>
         Gerencie os parâmetros usados no sistema: tipos de produto, unidades,

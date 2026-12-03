@@ -10,6 +10,7 @@ import { withApiErrorHandling } from "../../lib/api";
 import { HttpError, requireDataAccess } from "../../lib/auth";
 import { limparNome, textoOpcional } from "../../lib/clientes";
 import { findClienteByNome } from "../../lib/clientesDb";
+import { exigirMotivo, registrarExclusao } from "../../lib/exclusoesDb";
 import { isCanceledStatus } from "../../lib/vendas";
 
 function dadosDoBody(body: any) {
@@ -96,13 +97,25 @@ export default withApiErrorHandling(async function handler(
   }
 
   if (req.method === "DELETE" && id) {
+    const motivo = exigirMotivo(req);
+    const existente = await prisma.cliente.findUnique({ where: { id } });
+    if (!existente) return res.status(404).json({ error: "Cliente não encontrada." });
     const vendas = await prisma.venda.count({ where: { clienteId: id } });
     if (vendas > 0) {
       return res.status(409).json({
         error: `Esta cliente tem ${vendas} venda(s) ligada(s) e não pode ser excluída.`,
       });
     }
-    await prisma.cliente.delete({ where: { id } });
+    await prisma.$transaction(async (tx) => {
+      await tx.cliente.delete({ where: { id } });
+      await registrarExclusao(tx, req, {
+        entidade: "cliente",
+        registroId: id,
+        descricao: `Cliente ${existente.nome}${existente.origem ? ` · ${existente.origem}` : ""}`,
+        motivo,
+        dados: existente,
+      });
+    });
     return res.status(204).end();
   }
 

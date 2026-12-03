@@ -5,12 +5,14 @@ import { authFetch } from "../lib/apiClient";
 import { COLORS } from "../styles/theme";
 import ModeloForm, { ModeloFormState } from "../components/modelos/ModeloForm";
 import ModeloTable from "../components/modelos/ModeloTable";
+import { useExclusao } from "../components/ConfirmarExclusao";
 
 type Insumo = {
   id: number;
   name: string;
   unitCost: number;
   unit?: string;
+  pavioSugeridoCm?: number | null;
   productTypes?: string[];
   isBase?: boolean;
 };
@@ -33,6 +35,8 @@ type Modelo = {
   esenciaMl: number;
   essenciaNome?: string;
   pavio?: string;
+  pavioCm?: number | null;
+  embalagens?: { quantidade: number; insumo: { name: string; unitCost: number } }[];
   coranteNome?: string;
   coranteGr: number;
   recipiente?: string;
@@ -57,6 +61,7 @@ type Modelo = {
 
 export default function Modelos() {
   const { canEdit, canDelete } = useAuth();
+  const { pedirExclusao, janelaExclusao } = useExclusao(authFetch);
   const nomeInputRef = useRef<HTMLInputElement>(null);
   const [modelos, setModelos] = useState<Modelo[]>([]);
   const [insumos, setInsumos] = useState<Insumo[]>([]);
@@ -74,6 +79,7 @@ export default function Modelos() {
     esenciaMl: "",
     essenciaNome: "",
     pavio: "",
+    pavioCm: "",
     coranteNome: "",
     coranteGr: "",
     recipiente: "",
@@ -117,6 +123,7 @@ export default function Modelos() {
       baseNome: "",
       essenciaNome: "",
       pavio: "",
+      pavioCm: "",
       coranteNome: "",
       recipiente: "",
       pedra: "",
@@ -140,26 +147,20 @@ export default function Modelos() {
     const item = modelos.find((m) => m.id === id);
     if (!item) return;
 
-    const confirmed = window.confirm(`Excluir o modelo "${item.nome}"?`);
-    if (!confirmed) return;
-
-    try {
-      const response = await authFetch(`/api/modelos?id=${id}`, {
-        method: "DELETE",
-      });
-      if (response.ok || response.status === 204) {
+    pedirExclusao({
+      alvo: {
+        titulo: "Excluir modelo",
+        descricao: `Modelo ${item.nome}`,
+        aviso: "Modelo usado em vendas, kits ou produções não pode ser excluído: desative-o.",
+        botao: "Excluir modelo",
+      },
+      url: `/api/modelos?id=${id}`,
+      aoExcluir: () => {
         setModelos((prev) => prev.filter((m) => m.id !== id));
-        if (editingId === id) {
-          resetForm(true);
-        }
+        if (editingId === id) resetForm(true);
         setMessage("Modelo excluído com sucesso.");
-      } else {
-        const data = await response.json().catch(() => ({}));
-        setMessage(data.error || "Erro ao excluir modelo.");
-      }
-    } catch {
-      setMessage("Erro inesperado ao excluir modelo.");
-    }
+      },
+    });
   }
 
   useEffect(() => {
@@ -217,6 +218,7 @@ export default function Modelos() {
       esenciaMl: "",
       essenciaNome: "",
       pavio: "",
+      pavioCm: "",
       coranteNome: "",
       coranteGr: "",
       recipiente: "",
@@ -257,6 +259,7 @@ export default function Modelos() {
       esenciaMl: "",
       essenciaNome: "",
       pavio: "",
+      pavioCm: "",
       coranteNome: "",
       coranteGr: "",
       recipiente: "",
@@ -295,6 +298,7 @@ export default function Modelos() {
       esenciaMl: modelo.esenciaMl.toString(),
       essenciaNome: modelo.essenciaNome ?? "",
       pavio: modelo.pavio ?? "",
+      pavioCm: modelo.pavioCm ? String(modelo.pavioCm).replace(".", ",") : "",
       coranteNome: modelo.coranteNome ?? "",
       coranteGr: modelo.coranteGr.toString(),
       recipiente: modelo.recipiente ?? "",
@@ -360,6 +364,7 @@ export default function Modelos() {
           esenciaMl: Number(form.esenciaMl),
           essenciaNome: form.essenciaNome,
           pavio: form.pavio,
+          pavioCm: form.pavioCm.trim() ? Number(form.pavioCm.replace(",", ".")) || null : null,
           coranteNome: form.coranteNome,
           coranteGr: Number(form.coranteGr),
           recipiente: form.recipiente,
@@ -490,6 +495,7 @@ export default function Modelos() {
 
   return (
     <div>
+      {janelaExclusao}
       <h2>Modelos</h2>
       <p>
         Cadastre os modelos usados para produção. Esses dados serão base para o
@@ -542,6 +548,11 @@ export default function Modelos() {
             startNew={startNew}
             resetForm={resetForm}
             handleProductTypeChange={handleProductTypeChange}
+            embalagensVinculadas={(modelos.find((m) => m.id === editingId)?.embalagens ?? []).map((e) => ({
+              nome: e.insumo.name,
+              quantidade: e.quantidade,
+              custo: e.insumo.unitCost,
+            }))}
           />
         )}
 

@@ -107,7 +107,21 @@ export default function Home() {
           <h3>Estoque</h3>
           <p>Acompanhe o saldo e o custo médio dos insumos.</p>
         </Link>
-        {/* Produção: oculta até a tela ser construída. */}
+        <Link
+          href="/producao"
+          style={{
+            padding: 15,
+            borderRadius: 15,
+            background: "rgb(167, 117, 75)",
+            boxShadow: "0 1px 3px rgba(15, 23, 42, 0.08)",
+            textAlign: "center",
+            textDecoration: "none",
+            color: "#ffffff",
+          }}
+        >
+          <h3>Produção</h3>
+          <p>Lance o que foi produzido e veja o estoque de produtos prontos.</p>
+        </Link>
         <Link
           href="/vendas"
           style={{

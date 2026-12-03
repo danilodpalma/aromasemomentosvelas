@@ -8,9 +8,11 @@ import {
   AReceberTable,
   ConfirmarPagamentoModal,
 } from "../components/vendas/ConfirmarPagamento";
+import Link from "next/link";
 import { useAuth } from "../context";
 import { diffDays, todayDay } from "../lib/relatorios";
 import { metaDoMes, progressoMeta, type Metas } from "../lib/metas";
+import { DIAS_LEMBRETE_CONTAGEM, diasDesde } from "../lib/listaCompras";
 import {
   summarizeVendas,
   summarizeByProduct,
@@ -391,6 +393,41 @@ export default function Dashboard() {
   const [marginBands, setMarginBands] =
     useState<MarginBands>(DEFAULT_MARGIN_BANDS);
   const [metas, setMetas] = useState<Metas>({});
+  // Alertas de estoque: insumos abaixo do mínimo e unidades a produzir (encomendas).
+  const [alertasEstoque, setAlertasEstoque] = useState({
+    insumosAbaixo: 0,
+    aProduzir: 0,
+    modelosAProduzir: 0,
+    // Dias desde a última contagem (null = controle ainda não começou).
+    diasContagemInsumos: null as number | null,
+    diasContagemProntos: null as number | null,
+  });
+
+  useEffect(() => {
+    Promise.all([authFetch("/api/estoque-insumos"), authFetch("/api/estoque-prontos")])
+      .then(async ([insumosRes, prontosRes]) => {
+        const insumosData = insumosRes.ok ? await insumosRes.json() : {};
+        const prontosData = prontosRes.ok ? await prontosRes.json() : {};
+        const insumos = insumosData.insumos ?? [];
+        const prontos = prontosData.modelos ?? [];
+        const negativos = prontos.filter((m: { saldo: number }) => m.saldo < 0);
+        setAlertasEstoque({
+          insumosAbaixo: insumos.filter(
+            (i: { active: boolean; stock: number; estoqueMinimo: number | null; controle?: string }) =>
+              i.active &&
+              (i.controle === "exato" || i.controle === "embalagem") &&
+              i.estoqueMinimo != null &&
+              i.estoqueMinimo > 0 &&
+              i.stock < i.estoqueMinimo,
+          ).length,
+          aProduzir: negativos.reduce((soma: number, m: { saldo: number }) => soma - m.saldo, 0),
+          modelosAProduzir: negativos.length,
+          diasContagemInsumos: insumosData.inicio ? diasDesde(insumosData.ultimaContagem) : null,
+          diasContagemProntos: prontosData.inicio ? diasDesde(prontosData.ultimaContagem) : null,
+        });
+      })
+      .catch((error) => console.error("Falha ao carregar alertas de estoque:", error));
+  }, []);
 
   // Metas de faturamento (Parâmetros); falha aqui não bloqueia o dashboard.
   useEffect(() => {
@@ -755,6 +792,60 @@ export default function Dashboard() {
             🎯 Defina a meta de faturamento de cada mês em Configurações › Parâmetros.
           </p>
         )
+      )}
+
+      {(alertasEstoque.insumosAbaixo > 0 ||
+        alertasEstoque.aProduzir > 0 ||
+        (alertasEstoque.diasContagemInsumos ?? 0) >= DIAS_LEMBRETE_CONTAGEM ||
+        (alertasEstoque.diasContagemProntos ?? 0) >= DIAS_LEMBRETE_CONTAGEM) && (
+        <div
+          role="status"
+          style={{
+            marginTop: 16,
+            padding: 14,
+            background: "#fffbeb",
+            border: "1px solid #fde68a",
+            color: "#92400e",
+            borderRadius: 8,
+            display: "flex",
+            gap: 18,
+            flexWrap: "wrap",
+          }}
+        >
+          {alertasEstoque.aProduzir > 0 && (
+            <span>
+              ⚠ <strong>{alertasEstoque.aProduzir}</strong> unidade(s) a produzir para encomendas (
+              {alertasEstoque.modelosAProduzir} modelo(s)) ·{" "}
+              <Link href="/estoque-prontos" style={{ color: "#92400e", fontWeight: 700 }}>
+                ver produtos prontos
+              </Link>
+            </span>
+          )}
+          {alertasEstoque.insumosAbaixo > 0 && (
+            <span>
+              ⚠ <strong>{alertasEstoque.insumosAbaixo}</strong> insumo(s) abaixo do estoque mínimo ·{" "}
+              <Link href="/lista-compras" style={{ color: "#92400e", fontWeight: 700 }}>
+                ver lista de compras
+              </Link>
+            </span>
+          )}
+          {(alertasEstoque.diasContagemInsumos ?? 0) >= DIAS_LEMBRETE_CONTAGEM && (
+            <span>
+              🗓 A última contagem de <strong>insumos</strong> foi há {alertasEstoque.diasContagemInsumos} dias ·{" "}
+              <Link href="/estoque" style={{ color: "#92400e", fontWeight: 700 }}>
+                contar agora
+              </Link>
+            </span>
+          )}
+          {(alertasEstoque.diasContagemProntos ?? 0) >= DIAS_LEMBRETE_CONTAGEM && (
+            <span>
+              🗓 A última contagem de <strong>produtos prontos</strong> foi há {alertasEstoque.diasContagemProntos} dias ·{" "}
+              <Link href="/estoque-prontos" style={{ color: "#92400e", fontWeight: 700 }}>
+                contar agora
+              </Link>
+            </span>
+          )}
+        </div>
       )}
 
       {resumo.semTipo.pedidos > 0 && (

@@ -3,8 +3,14 @@ import { formatCurrencyInput, parseCurrencyInput } from "../lib/currency";
 import { useAuth } from "../context";
 import { authFetch } from "../lib/apiClient";
 import { COLORS } from "../styles/theme";
-import InsumoForm, { InsumoFormState } from "../components/insumos/InsumoForm";
+import InsumoForm, {
+  CAMPOS_ESTOQUE_VAZIOS,
+  InsumoFormState,
+  type OpcaoProduto,
+} from "../components/insumos/InsumoForm";
+import { converterQuantidade, sugerirControle, type CategoriaInsumo, type ControleInsumo } from "../lib/estoqueInsumos";
 import InsumoTable from "../components/insumos/InsumoTable";
+import { useExclusao } from "../components/ConfirmarExclusao";
 
 type Insumo = {
   id: number;
@@ -17,6 +23,14 @@ type Insumo = {
   description?: string;
   productTypes?: string[];
   isBase?: boolean;
+  controle?: ControleInsumo;
+  categoria?: CategoriaInsumo;
+  conteudoEmbalagem?: number | null;
+  estoqueMinimo?: number | null;
+  quantidadeCompra?: number | null;
+  fornecedorId?: number | null;
+  pavioSugeridoCm?: number | null;
+  embalagemProdutos?: { modeloId: number | null; kitId: number | null; quantidade: number }[];
 };
 
 type Parameter = {
@@ -27,10 +41,32 @@ type Parameter = {
 
 export default function Insumos() {
   const { canEdit, canDelete } = useAuth();
+  const { pedirExclusao, janelaExclusao } = useExclusao(authFetch);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const [insumos, setInsumos] = useState<Insumo[]>([]);
   const [unitOptions, setUnitOptions] = useState<Parameter[]>([]);
   const [productTypeOptions, setProductTypeOptions] = useState<Parameter[]>([]);
+  const [fornecedores, setFornecedores] = useState<{ id: number; nome: string; ativo: boolean }[]>([]);
+  const [produtosOpcoes, setProdutosOpcoes] = useState<OpcaoProduto[]>([]);
+
+  // Modelos e kits ativos, para "Usada nos produtos" das embalagens.
+  useEffect(() => {
+    Promise.all([authFetch("/api/modelos"), authFetch("/api/kits")])
+      .then(async ([modelosRes, kitsRes]) => {
+        const modelos = modelosRes.ok ? await modelosRes.json() : [];
+        const kits = kitsRes.ok ? (await kitsRes.json()).kits ?? [] : [];
+        const opcoes: OpcaoProduto[] = [
+          ...modelos
+            .filter((m: { ativo: boolean }) => m.ativo)
+            .map((m: { id: number; nome: string }) => ({ tipo: "modelo" as const, id: m.id, nome: m.nome })),
+          ...kits
+            .filter((k: { ativo: boolean }) => k.ativo)
+            .map((k: { id: number; nome: string }) => ({ tipo: "kit" as const, id: k.id, nome: k.nome })),
+        ];
+        setProdutosOpcoes(opcoes.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")));
+      })
+      .catch((error) => console.error("Falha ao carregar produtos:", error));
+  }, []);
   const [formMode, setFormMode] = useState<"create" | "edit" | "idle">("idle");
   const [form, setForm] = useState<InsumoFormState>({
     name: "",
@@ -41,6 +77,7 @@ export default function Insumos() {
     description: "",
     active: true,
     isBase: false,
+    ...CAMPOS_ESTOQUE_VAZIOS,
   });
 
   // ← Coloque este useEffect logo abaixo do useState
@@ -55,11 +92,31 @@ export default function Insumos() {
         description: "",
         active: true,
         isBase: false,
+        ...CAMPOS_ESTOQUE_VAZIOS,
       });
     }
   }, [formMode]);
 
   const [editingId, setEditingId] = useState<number | null>(null);
+
+  // Fornecedores para o "fornecedor principal" do insumo.
+  useEffect(() => {
+    authFetch("/api/fornecedores")
+      .then(async (res) => {
+        const data = await res.json();
+        if (res.ok && Array.isArray(data)) setFornecedores(data);
+      })
+      .catch((error) => console.error("Falha ao carregar fornecedores:", error));
+  }, []);
+
+  // Insumo novo: sugere controle/categoria pelo nome até o usuário escolher.
+  useEffect(() => {
+    if (formMode !== "create" || form.controleManual || !form.name.trim()) return;
+    const sugestao = sugerirControle(form.name);
+    if (sugestao.controle !== form.controle || sugestao.categoria !== form.categoria) {
+      setForm((prev) => ({ ...prev, ...sugestao }));
+    }
+  }, [formMode, form.name, form.controleManual, form.controle, form.categoria]);
   const [message, setMessage] = useState<string>("");
   const [searchTerm, setSearchTerm] = useState("");
   const [showActiveOnly, setShowActiveOnly] = useState(true);
@@ -75,12 +132,10 @@ export default function Insumos() {
     purchaseCost: number,
     purchasedQuantity: number,
   ) {
-    const normalizedName = normalizeInsumoName(name);
-    const baseUnitCost =
-      purchasedQuantity > 0 ? purchaseCost / purchasedQuantity : 0;
-    return normalizedName.includes("pavio natural")
-      ? baseUnitCost / 10
-      : baseUnitCost;
+    // Custo por unidade do insumo (pavio por metro = preço do metro; o modelo
+    // informa o comprimento em cm). Antes o pavio era dividido por 10 aqui.
+    void name;
+    return purchasedQuantity > 0 ? purchaseCost / purchasedQuantity : 0;
   }
   // Filtrar e ordenar insumos por ordem alfabetica
   const filteredInsumos = insumos
@@ -93,26 +148,20 @@ export default function Insumos() {
     const item = insumos.find((i) => i.id === id);
     if (!item) return;
 
-    const confirmed = window.confirm(`Excluir o insumo "${item.name}"?`);
-    if (!confirmed) return;
-
-    try {
-      const response = await authFetch(`/api/products?id=${id}`, {
-        method: "DELETE",
-      });
-      if (response.ok || response.status === 204) {
+    pedirExclusao({
+      alvo: {
+        titulo: "Excluir insumo",
+        descricao: `Insumo ${item.name}`,
+        aviso: "Insumo usado em modelos não pode ser excluído: desative-o.",
+        botao: "Excluir insumo",
+      },
+      url: `/api/products?id=${id}`,
+      aoExcluir: () => {
         setInsumos((prev) => prev.filter((i) => i.id !== id));
-        if (editingId === id) {
-          resetForm(true);
-        }
+        if (editingId === id) resetForm(true);
         setMessage("Insumo excluído com sucesso.");
-      } else {
-        const data = await response.json().catch(() => ({}));
-        setMessage(data.error || "Erro ao excluir insumo.");
-      }
-    } catch {
-      setMessage("Erro inesperado ao excluir insumo.");
-    }
+      },
+    });
   }
 
   useEffect(() => {
@@ -203,6 +252,7 @@ export default function Insumos() {
       description: "",
       active: true,
       isBase: false,
+      ...CAMPOS_ESTOQUE_VAZIOS,
     });
     if (shouldClearMessage) {
       setMessage("");
@@ -221,6 +271,7 @@ export default function Insumos() {
       description: "",
       active: true,
       isBase: false,
+      ...CAMPOS_ESTOQUE_VAZIOS,
     });
     setMessage("");
   }
@@ -237,6 +288,19 @@ export default function Insumos() {
       description: item.description ?? "",
       active: item.active ?? true,
       isBase: item.isBase ?? false,
+      controle: item.controle ?? "sem_controle",
+      categoria: item.categoria ?? "insumo",
+      controleManual: true,
+      conteudoEmbalagem: item.conteudoEmbalagem != null ? String(item.conteudoEmbalagem).replace(".", ",") : "",
+      estoqueMinimo: item.estoqueMinimo != null ? String(item.estoqueMinimo).replace(".", ",") : "",
+      quantidadeCompra: item.quantidadeCompra != null ? String(item.quantidadeCompra).replace(".", ",") : "",
+      fornecedorId: item.fornecedorId ? String(item.fornecedorId) : "",
+      pavioSugeridoCm: item.pavioSugeridoCm != null ? String(item.pavioSugeridoCm).replace(".", ",") : "",
+      produtos: (item.embalagemProdutos ?? []).map((p) => ({
+        tipo: p.kitId ? ("kit" as const) : ("modelo" as const),
+        id: (p.kitId ?? p.modeloId) as number,
+        quantidade: String(p.quantidade).replace(".", ","),
+      })),
     });
     setMessage("Edição de insumo ativa. Faça as alterações e salve.");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -283,6 +347,26 @@ export default function Insumos() {
           description: form.description,
           active: form.active,
           isBase: form.isBase,
+          controle: form.controle,
+          categoria: form.categoria,
+          // Aceita "10 kg", "1 L", "50 m"… convertendo para a unidade do insumo.
+          conteudoEmbalagem: converterQuantidade(form.conteudoEmbalagem, form.unit),
+          estoqueMinimo:
+            form.controle === "embalagem"
+              ? converterQuantidade(form.estoqueMinimo, null)
+              : converterQuantidade(form.estoqueMinimo, form.unit),
+          quantidadeCompra: converterQuantidade(form.quantidadeCompra, form.unit),
+          fornecedorId: form.fornecedorId ? Number(form.fornecedorId) : null,
+          pavioSugeridoCm: converterQuantidade(form.pavioSugeridoCm, null),
+          // Só embalagem tem produtos vinculados (outra categoria limpa os vínculos).
+          produtos:
+            form.categoria === "embalagem"
+              ? form.produtos.map((p) => ({
+                  modeloId: p.tipo === "modelo" ? p.id : null,
+                  kitId: p.tipo === "kit" ? p.id : null,
+                  quantidade: converterQuantidade(p.quantidade, null) ?? 1,
+                }))
+              : [],
         }),
       });
 
@@ -315,6 +399,7 @@ export default function Insumos() {
 
   return (
     <div>
+      {janelaExclusao}
       <h2>Insumos</h2>
       <p>Cadastre seus insumos como na planilha.</p>
 
@@ -345,6 +430,8 @@ export default function Insumos() {
             editingId={editingId}
             form={form}
             setForm={setForm}
+            fornecedores={fornecedores.filter((f) => f.ativo || String(f.id) === form.fornecedorId)}
+            produtosOpcoes={produtosOpcoes}
             unitOptions={unitOptions}
             productTypeOptions={productTypeOptions}
             nameInputRef={nameInputRef}

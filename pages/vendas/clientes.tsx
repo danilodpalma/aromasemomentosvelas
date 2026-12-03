@@ -19,6 +19,7 @@ import {
   thStyle,
   totalBadgeStyle,
 } from "../../components/relatorios/ui";
+import { useExclusao } from "../../components/ConfirmarExclusao";
 
 type Cliente = {
   id: number;
@@ -81,6 +82,7 @@ async function lerErro(res: Response, padrao: string) {
 
 export default function Clientes() {
   const { canEdit, canDelete } = useAuth();
+  const { pedirExclusao, janelaExclusao } = useExclusao(authFetch);
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [busca, setBusca] = useState("");
@@ -179,16 +181,20 @@ export default function Clientes() {
     if (detalhe && detalhe.id === salvo.id) void abrirDetalhe(salvo.id);
   }
 
-  async function excluir(cliente: Cliente) {
-    if (!window.confirm(`Excluir a cliente "${cliente.nome}"?`)) return;
-    const res = await authFetch(`/api/clientes?id=${cliente.id}`, { method: "DELETE" });
-    if (!res.ok) {
-      setMensagem({ texto: await lerErro(res, "Não foi possível excluir."), erro: true });
-      return;
-    }
-    if (detalhe?.id === cliente.id) setDetalhe(null);
-    setMensagem({ texto: "Cliente excluída.", erro: false });
-    await carregar();
+  function excluir(cliente: Cliente) {
+    pedirExclusao({
+      alvo: {
+        titulo: "Excluir cliente",
+        descricao: `Cliente ${cliente.nome}${cliente.origem ? ` · ${cliente.origem}` : ""}`,
+        botao: "Excluir cliente",
+      },
+      url: `/api/clientes?id=${cliente.id}`,
+      aoExcluir: async () => {
+        if (detalhe?.id === cliente.id) setDetalhe(null);
+        setMensagem({ texto: "Cliente excluída.", erro: false });
+        await carregar();
+      },
+    });
   }
 
   async function abrirDetalhe(id: number) {
@@ -211,6 +217,7 @@ export default function Clientes() {
     <div style={{ display: "grid", gap: 18 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
         <div>
+          {janelaExclusao}
           <h2 style={{ margin: 0, color: COLORS.primaryDark }}>Clientes</h2>
           <span style={hintStyle}>
             Clientes digitadas numa venda nova são cadastradas automaticamente. Aqui você completa os dados.
