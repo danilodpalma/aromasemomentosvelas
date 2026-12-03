@@ -9,6 +9,7 @@ import { withApiErrorHandling } from "../../lib/api";
 import { HttpError, requireDataAccess } from "../../lib/auth";
 import { calcularCustoModelo } from "../../lib/custos";
 import { chaveNome, limparNome, textoOpcional } from "../../lib/clientes";
+import { exigirMotivo, registrarExclusao } from "../../lib/exclusoesDb";
 
 type ItemBody = { modeloId: number; quantidade: number };
 
@@ -123,7 +124,21 @@ export default withApiErrorHandling(async function handler(
   }
 
   if (req.method === "DELETE" && id) {
-    await prisma.kit.delete({ where: { id } });
+    const motivo = exigirMotivo(req);
+    const existente = await prisma.kit.findUnique({ where: { id }, include: includeItens });
+    if (!existente) return res.status(404).json({ error: "Kit não encontrado." });
+    await prisma.$transaction(async (tx) => {
+      await tx.kit.delete({ where: { id } });
+      await registrarExclusao(tx, req, {
+        entidade: "kit",
+        registroId: id,
+        descricao: `Kit ${existente.nome} · ${existente.itens
+          .map((i) => `${i.quantidade}x ${i.modelo.nome}`)
+          .join(" + ")}`,
+        motivo,
+        dados: existente,
+      });
+    });
     return res.status(204).end();
   }
 

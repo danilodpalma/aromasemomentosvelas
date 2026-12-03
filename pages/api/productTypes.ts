@@ -2,6 +2,8 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { prisma } from "../../lib/prisma";
 import { withApiErrorHandling } from "../../lib/api";
 import { requireDataAccess } from "../../lib/auth";
+import { exigirMotivo, registrarExclusao } from "../../lib/exclusoesDb";
+import { CATEGORIA_LABEL } from "../../lib/exclusoes";
 import { isPaymentGroup } from "../../lib/vendas";
 import {
   describeParameterUsage,
@@ -155,6 +157,7 @@ export default withApiErrorHandling(async function handler(
   }
 
   if (req.method === "DELETE" && id) {
+    const motivo = exigirMotivo(req);
     const existing = await prisma.productType.findUnique({ where: { id } });
     if (!existing)
       return res.status(404).json({ error: "Parâmetro não encontrado." });
@@ -166,7 +169,16 @@ export default withApiErrorHandling(async function handler(
       });
     }
 
-    await prisma.productType.delete({ where: { id } });
+    await prisma.$transaction(async (tx) => {
+      await tx.productType.delete({ where: { id } });
+      await registrarExclusao(tx, req, {
+        entidade: "parametro",
+        registroId: id,
+        descricao: `${CATEGORIA_LABEL[existing.category] ?? existing.category}: ${existing.name}`,
+        motivo,
+        dados: existing,
+      });
+    });
     res.status(204).end();
     return;
   }

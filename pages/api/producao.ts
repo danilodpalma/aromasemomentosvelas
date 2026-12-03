@@ -13,6 +13,10 @@ import { HttpError, requireDataAccess } from "../../lib/auth";
 import { consumoInsumos } from "../../lib/custos";
 import { consumoDaProducao } from "../../lib/estoque";
 import { textoOpcional } from "../../lib/clientes";
+import { exigirMotivo, registrarExclusao } from "../../lib/exclusoesDb";
+
+const dia = (d: Date | string) => new Date(d).toISOString().slice(0, 10).split("-").reverse().join("/");
+const reais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 const incluir = { modelo: { select: { id: true, nome: true } }, consumos: true } as const;
 
@@ -81,10 +85,22 @@ export default withApiErrorHandling(async function handler(
   }
 
   if (req.method === "DELETE" && id) {
-    const existente = await prisma.producao.findUnique({ where: { id } });
+    const motivo = exigirMotivo(req);
+    const existente = await prisma.producao.findUnique({ where: { id }, include: incluir });
     if (!existente) return res.status(404).json({ error: "Produção não encontrada." });
     // Consumos e a entrada no estoque (se concluída) saem junto (onDelete: Cascade).
-    await prisma.producao.delete({ where: { id } });
+    await prisma.$transaction(async (tx) => {
+      await tx.producao.delete({ where: { id } });
+      await registrarExclusao(tx, req, {
+        entidade: "producao",
+        registroId: id,
+        descricao: `${existente.quantidade} × ${existente.modelo.nome} · ${
+          existente.status === "concluida" ? "concluída" : "em produção"
+        } · ${dia(existente.data)}`,
+        motivo,
+        dados: existente,
+      });
+    });
     return res.status(204).end();
   }
 

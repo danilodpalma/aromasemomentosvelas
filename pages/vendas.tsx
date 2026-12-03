@@ -12,6 +12,10 @@ import VendaForm, {
 } from "../components/vendas/VendaForm";
 import { explodirKit } from "../lib/kits";
 import VendaTable, { VendaFilters } from "../components/vendas/VendaTable";
+import { useExclusao } from "../components/ConfirmarExclusao";
+
+const diaBr = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
+const reaisBr = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 type Venda = {
   id: number;
@@ -72,6 +76,7 @@ type MessageKind = "success" | "error" | "info";
 
 export default function Vendas() {
   const { canEdit, canDelete } = useAuth();
+  const { pedirExclusao, janelaExclusao } = useExclusao(authFetch);
   const [vendas, setVendas] = useState<Venda[]>([]);
   const [modelos, setModelos] = useState<Modelo[]>([]);
   const [clientes, setClientes] = useState<ClienteOpcao[]>([]);
@@ -291,21 +296,28 @@ export default function Vendas() {
     if (venda) startEdit(venda);
   }
 
-  async function deleteVenda(id: number) {
-    if (!confirm("Tem certeza que deseja excluir esta venda?")) return;
-
-    const response = await authFetch(`/api/vendas?id=${id}`, {
-      method: "DELETE",
+  function deleteVenda(id: number) {
+    const venda = vendasLista.find((item) => item.id === id);
+    if (!venda) return;
+    pedirExclusao({
+      alvo: {
+        titulo: "Excluir venda",
+        descricao: `Venda de ${venda.cliente} · ${diaBr(venda.dataVenda)} · ${reaisBr(venda.total)}`,
+        detalhe: (venda.itens && venda.itens.length > 0
+          ? venda.itens
+          : [{ quantidade: venda.quantidade, modeloVela: venda.modeloVela }]
+        )
+          .map((item) => `${item.quantidade}x ${item.modeloVela}`)
+          .join(", "),
+        aviso: "Se a venda baixou o estoque de produtos prontos, as unidades voltam ao estoque.",
+        botao: "Excluir venda",
+      },
+      url: `/api/vendas?id=${id}`,
+      aoExcluir: () => {
+        setVendas((prev) => (Array.isArray(prev) ? prev.filter((v) => v.id !== id) : []));
+        showMessage("Venda excluída com sucesso.");
+      },
     });
-    if (response.ok) {
-      setVendas((prev) =>
-        Array.isArray(prev) ? prev.filter((v) => v.id !== id) : [],
-      );
-      showMessage("Venda excluída com sucesso.");
-    } else {
-      const error = await response.json();
-      showMessage(error.error || "Erro ao excluir venda.", "error");
-    }
   }
 
   async function handleSubmit(event: React.FormEvent) {
@@ -477,6 +489,7 @@ export default function Vendas() {
         }}
       >
         <div>
+          {janelaExclusao}
           <h2>Vendas</h2>
           <p>Registre vendas de velas. O resumo financeiro fica no Dashboard.</p>
         </div>

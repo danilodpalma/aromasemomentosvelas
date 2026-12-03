@@ -3,6 +3,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { prisma } from "../../lib/prisma";
 import { withApiErrorHandling } from "../../lib/api";
 import { requireAdmin } from "../../lib/auth";
+import { exigirMotivo, registrarExclusao } from "../../lib/exclusoesDb";
 
 const VALID_ROLES = ["ADMIN", "EDITOR", "VIEWER"];
 
@@ -129,6 +130,7 @@ export default withApiErrorHandling(async function handler(
     if (!id) {
       return res.status(400).json({ error: "Informe o id do usuário." });
     }
+    const motivo = exigirMotivo(req);
     if (id === currentUser.id) {
       return res
         .status(409)
@@ -148,7 +150,16 @@ export default withApiErrorHandling(async function handler(
       }
     }
 
-    await prisma.user.delete({ where: { id } });
+    await prisma.$transaction(async (tx) => {
+      await tx.user.delete({ where: { id } });
+      await registrarExclusao(tx, req, {
+        entidade: "usuario",
+        registroId: id,
+        descricao: `Usuário ${target.name} (${target.email}) · ${target.role}`,
+        motivo,
+        dados: target,
+      });
+    });
     return res.status(204).end();
   }
 

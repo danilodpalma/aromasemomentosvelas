@@ -12,6 +12,7 @@ import {
   sanitizeCurrencyInput,
 } from "../lib/currency";
 import { custoDoKit, precoAvulso } from "../lib/kits";
+import { useExclusao } from "../components/ConfirmarExclusao";
 
 type ModeloResumo = { id: number; nome: string; valorVendido: number; ativo: boolean };
 
@@ -220,6 +221,7 @@ function Interruptor({
 
 export default function Kits() {
   const { canEdit, canDelete } = useAuth();
+  const { pedirExclusao, janelaExclusao } = useExclusao(authFetch);
   const [kits, setKits] = useState<Kit[]>([]);
   const [modelos, setModelos] = useState<ModeloResumo[]>([]);
   const [custosModelos, setCustosModelos] = useState<Record<number, number>>({});
@@ -350,16 +352,21 @@ export default function Kits() {
     requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "smooth" }));
   }
 
-  async function excluir(kit: Kit) {
-    if (!window.confirm(`Excluir o kit "${kit.nome}"? As vendas já feitas não mudam.`)) return;
-    const res = await authFetch(`/api/kits?id=${kit.id}`, { method: "DELETE" });
-    if (!res.ok) {
-      setMensagem({ texto: await lerErro(res, "Não foi possível excluir."), erro: true });
-      return;
-    }
-    if (editandoId === kit.id) cancelar();
-    setMensagem({ texto: "Kit excluído.", erro: false });
-    await carregar();
+  function excluir(kit: Kit) {
+    pedirExclusao({
+      alvo: {
+        titulo: "Excluir kit",
+        descricao: `Kit ${kit.nome} · ${kit.itens.map((item) => `${item.quantidade}x ${item.modelo.nome}`).join(" + ")}`,
+        aviso: "As vendas já feitas com este kit não mudam.",
+        botao: "Excluir kit",
+      },
+      url: `/api/kits?id=${kit.id}`,
+      aoExcluir: async () => {
+        if (editandoId === kit.id) cancelar();
+        setMensagem({ texto: "Kit excluído.", erro: false });
+        await carregar();
+      },
+    });
   }
 
   const moedaProps = (chave: "valorVendido" | "custoExtra") => ({
@@ -381,6 +388,7 @@ export default function Kits() {
 
   return (
     <div>
+      {janelaExclusao}
       <h2>Kits</h2>
       <p>
         Monte kits com os modelos já cadastrados. Na venda, o kit é separado nos

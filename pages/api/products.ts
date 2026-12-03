@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { prisma } from "../../lib/prisma";
 import { withApiErrorHandling } from "../../lib/api";
 import { requireDataAccess } from "../../lib/auth";
+import { exigirMotivo, registrarExclusao } from "../../lib/exclusoesDb";
 import {
   describeInsumoUsage,
   renameInsumoReferences,
@@ -150,6 +151,7 @@ export default withApiErrorHandling(async function handler(
   }
 
   if (req.method === "DELETE" && id) {
+    const motivo = exigirMotivo(req);
     const existing = await prisma.insumo.findUnique({ where: { id } });
     if (!existing)
       return res.status(404).json({ error: "Insumo não encontrado." });
@@ -161,7 +163,16 @@ export default withApiErrorHandling(async function handler(
       });
     }
 
-    await prisma.insumo.delete({ where: { id } });
+    await prisma.$transaction(async (tx) => {
+      await tx.insumo.delete({ where: { id } });
+      await registrarExclusao(tx, req, {
+        entidade: "insumo",
+        registroId: id,
+        descricao: `Insumo ${existing.name}`,
+        motivo,
+        dados: existing,
+      });
+    });
     return res.status(204).end();
   }
 
