@@ -30,6 +30,7 @@ function camposDeControle(body: any) {
   if (body?.conteudoEmbalagem !== undefined) dados.conteudoEmbalagem = numeroOpcional(body.conteudoEmbalagem);
   if (body?.quantidadeCompra !== undefined) dados.quantidadeCompra = numeroOpcional(body.quantidadeCompra);
   if (body?.estoqueMinimo !== undefined) dados.estoqueMinimo = numeroOpcional(body.estoqueMinimo);
+  if (body?.pavioSugeridoCm !== undefined) dados.pavioSugeridoCm = numeroOpcional(body.pavioSugeridoCm);
   if (body?.fornecedorId !== undefined) {
     const id = Number(body.fornecedorId);
     dados.fornecedorId = Number.isInteger(id) && id > 0 ? id : null;
@@ -83,9 +84,9 @@ export default withApiErrorHandling(async function handler(
         ? parsedPurchaseCost / parsedPurchasedQuantity
         : 0;
     const normalizedName = String(name).trim().toLowerCase();
-    const computedUnitCost = normalizedName.includes("pavio")
-      ? baseUnitCost / 10
-      : baseUnitCost;
+    // Pavio por metro: custo do metro (o comprimento vem do modelo).
+    void normalizedName;
+    const computedUnitCost = baseUnitCost;
 
     const insumo = await prisma.insumo.create({
       data: {
@@ -141,9 +142,9 @@ export default withApiErrorHandling(async function handler(
     const normalizedName = String(name ?? existing.name)
       .trim()
       .toLowerCase();
-    const computedUnitCost = normalizedName.includes("pavio")
-      ? baseUnitCost / 10
-      : baseUnitCost;
+    // Pavio por metro: custo do metro (o comprimento vem do modelo).
+    void normalizedName;
+    const computedUnitCost = baseUnitCost;
 
     // O saldo do estoque não é editado aqui: vem dos movimentos (compras,
     // produções e contagens em Estoque › Saldo de insumos).

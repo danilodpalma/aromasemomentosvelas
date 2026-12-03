@@ -21,6 +21,8 @@ export type InsumoFormState = {
   estoqueMinimo: string;
   quantidadeCompra: string;
   fornecedorId: string;
+  /** Recipiente: comprimento de pavio sugerido (cm). */
+  pavioSugeridoCm: string;
 };
 
 export const CAMPOS_ESTOQUE_VAZIOS = {
@@ -31,6 +33,7 @@ export const CAMPOS_ESTOQUE_VAZIOS = {
   estoqueMinimo: "",
   quantidadeCompra: "",
   fornecedorId: "",
+  pavioSugeridoCm: "",
 };
 
 type Parameter = {
@@ -394,6 +397,17 @@ export default function InsumoForm({
                 style={campoEstoque}
               />
             </Campo>
+            {/\b(recipiente|vidro|lata|latinha|pote|gesso|molde)/i.test(form.name) && (
+              <Campo rotulo="Pavio sugerido (cm)" ajuda="Ao escolher este recipiente num modelo, o comprimento do pavio já vem preenchido.">
+                <input
+                  inputMode="decimal"
+                  value={form.pavioSugeridoCm}
+                  placeholder="ex.: 12"
+                  onChange={(e) => setForm({ ...form, pavioSugeridoCm: e.target.value })}
+                  style={campoEstoque}
+                />
+              </Campo>
+            )}
             <Campo rotulo="Fornecedor principal">
               <select
                 value={form.fornecedorId}

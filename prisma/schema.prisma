@@ -50,6 +50,8 @@ model Insumo {
   conteudoEmbalagem Float?
   // Quanto costuma comprar de cada vez (na unidade do insumo), para a lista de compras.
   quantidadeCompra  Float?
+  // Recipiente: comprimento de pavio sugerido (cm) ao escolher este recipiente no modelo.
+  pavioSugeridoCm   Float?
   fornecedorId      Int?
   fornecedor        Fornecedor?  @relation(fields: [fornecedorId], references: [id])
   movimentos        MovimentoInsumo[]
@@ -71,6 +73,8 @@ model Modelo {
   esenciaMl     Float
   essenciaNome  String?
   pavio         String?
+  // Comprimento do pavio em cm (pavio comprado por metro). Vazio = 10 cm.
+  pavioCm       Float?
   coranteNome   String?
   coranteGr     Float
   recipiente    String?

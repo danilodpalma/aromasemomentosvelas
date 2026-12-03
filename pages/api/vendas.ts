@@ -22,7 +22,7 @@ async function custosAtuaisPorModelo(nomes: string[]) {
 
   const [modelos, insumos] = await Promise.all([
     prisma.modelo.findMany({ where: { nome: { in: unicos } } }),
-    prisma.insumo.findMany({ select: { name: true, unitCost: true } }),
+    prisma.insumo.findMany({ select: { name: true, unitCost: true, unit: true } }),
   ]);
   for (const modelo of modelos) {
     if (!custos.has(modelo.nome)) {

@@ -74,7 +74,7 @@ export default withApiErrorHandling(async function handler(
     const [kits, modelos, insumos] = await Promise.all([
       prisma.kit.findMany({ orderBy: { nome: "asc" }, include: includeItens }),
       prisma.modelo.findMany(),
-      prisma.insumo.findMany({ select: { name: true, unitCost: true } }),
+      prisma.insumo.findMany({ select: { name: true, unitCost: true, unit: true } }),
     ]);
     const custosModelos: Record<number, number> = {};
     for (const modelo of modelos) {

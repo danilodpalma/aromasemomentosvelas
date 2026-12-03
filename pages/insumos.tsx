@@ -25,6 +25,7 @@ type Insumo = {
   estoqueMinimo?: number | null;
   quantidadeCompra?: number | null;
   fornecedorId?: number | null;
+  pavioSugeridoCm?: number | null;
 };
 
 type Parameter = {
@@ -106,12 +107,10 @@ export default function Insumos() {
     purchaseCost: number,
     purchasedQuantity: number,
   ) {
-    const normalizedName = normalizeInsumoName(name);
-    const baseUnitCost =
-      purchasedQuantity > 0 ? purchaseCost / purchasedQuantity : 0;
-    return normalizedName.includes("pavio natural")
-      ? baseUnitCost / 10
-      : baseUnitCost;
+    // Custo por unidade do insumo (pavio por metro = preço do metro; o modelo
+    // informa o comprimento em cm). Antes o pavio era dividido por 10 aqui.
+    void name;
+    return purchasedQuantity > 0 ? purchaseCost / purchasedQuantity : 0;
   }
   // Filtrar e ordenar insumos por ordem alfabetica
   const filteredInsumos = insumos
@@ -271,6 +270,7 @@ export default function Insumos() {
       estoqueMinimo: item.estoqueMinimo != null ? String(item.estoqueMinimo).replace(".", ",") : "",
       quantidadeCompra: item.quantidadeCompra != null ? String(item.quantidadeCompra).replace(".", ",") : "",
       fornecedorId: item.fornecedorId ? String(item.fornecedorId) : "",
+      pavioSugeridoCm: item.pavioSugeridoCm != null ? String(item.pavioSugeridoCm).replace(".", ",") : "",
     });
     setMessage("Edição de insumo ativa. Faça as alterações e salve.");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -327,6 +327,7 @@ export default function Insumos() {
               : converterQuantidade(form.estoqueMinimo, form.unit),
           quantidadeCompra: converterQuantidade(form.quantidadeCompra, form.unit),
           fornecedorId: form.fornecedorId ? Number(form.fornecedorId) : null,
+          pavioSugeridoCm: converterQuantidade(form.pavioSugeridoCm, null),
         }),
       });
 

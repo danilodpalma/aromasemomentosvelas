@@ -6,6 +6,9 @@ import { COLORS } from "../../styles/theme";
 type Insumo = {
   id: number;
   name: string;
+  unit?: string | null;
+  /** Recipiente: comprimento de pavio sugerido (cm). */
+  pavioSugeridoCm?: number | null;
   active?: boolean;
   productTypes?: string[];
   isBase?: boolean;
@@ -27,6 +30,8 @@ export type ModeloFormState = {
   esenciaMl: string;
   essenciaNome: string;
   pavio: string;
+  /** Comprimento do pavio em cm (vazio = 10 cm). */
+  pavioCm: string;
   coranteNome: string;
   coranteGr: string;
   recipiente: string;
@@ -422,6 +427,34 @@ export default function ModeloForm({
               ))}
             </select>
           </label>
+          {(() => {
+            // Comprimento só faz sentido para pavio comprado por metro.
+            const pavio = wicks.find((w) => w.name === form.pavio);
+            const porMetro = ["mt", "m"].includes(String(pavio?.unit ?? "").toLowerCase());
+            if (!porMetro) return null;
+            const sugerido = recipients.find((r) => r.name === form.recipiente)?.pavioSugeridoCm;
+            return (
+              <label style={{ display: "block" }}>
+                Pavio (cm)
+                <input
+                  inputMode="decimal"
+                  disabled={!isFieldEnabled(["Vela"])}
+                  value={form.pavioCm}
+                  placeholder={sugerido ? `${String(sugerido).replace(".", ",")} (recipiente)` : "10 (padrão)"}
+                  onChange={(e) => setForm({ ...form, pavioCm: e.target.value })}
+                  style={{
+                    width: "100%",
+                    marginTop: 6,
+                    padding: 8,
+                    background: COLORS.white,
+                    border: "1px solid rgb(166, 116, 71)",
+                    borderRadius: 6,
+                    boxSizing: "border-box",
+                  }}
+                />
+              </label>
+            );
+          })()}
         </div>
         <div
           style={{
@@ -479,7 +512,15 @@ export default function ModeloForm({
             <select
               disabled={!isFieldEnabled(["Vela"])}
               value={form.recipiente}
-              onChange={(e) => setForm({ ...form, recipiente: e.target.value })}
+              onChange={(e) => {
+                // Pavio ainda sem comprimento: usa o sugerido do recipiente.
+                const sugerido = recipients.find((r) => r.name === e.target.value)?.pavioSugeridoCm;
+                setForm({
+                  ...form,
+                  recipiente: e.target.value,
+                  pavioCm: !form.pavioCm && sugerido ? String(sugerido).replace(".", ",") : form.pavioCm,
+                });
+              }}
               style={{
                 width: "100%",
                 marginTop: 6,
