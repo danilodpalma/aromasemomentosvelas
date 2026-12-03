@@ -123,3 +123,36 @@ describe("dá para produzir", () => {
     });
   });
 });
+
+describe("forma de controle", () => {
+  it("compra vira estoque conforme o controle", async () => {
+    const { quantidadeNoEstoque } = await import("../lib/estoqueInsumos");
+    expect(quantidadeNoEstoque(10000, "exato", null)).toBe(10000);
+    expect(quantidadeNoEstoque(14, "embalagem", 7)).toBe(2); // 14 g em potes de 7 g
+    expect(quantidadeNoEstoque(3, "embalagem", null)).toBe(3); // sem conteúdo: já em embalagens
+    expect(quantidadeNoEstoque(500, "sem_controle", null)).toBeNull();
+  });
+
+  it("converte o que foi digitado para a unidade do insumo", async () => {
+    const { converterQuantidade } = await import("../lib/estoqueInsumos");
+    expect(converterQuantidade("10 kg", "g")).toBe(10000);
+    expect(converterQuantidade("1,5 L", "ml")).toBe(1500);
+    expect(converterQuantidade("30 cm", "mt")).toBe(0.3);
+    expect(converterQuantidade("500", "g")).toBe(500);
+    expect(converterQuantidade("1.500,5", "g")).toBe(1500.5);
+    expect(converterQuantidade("2 kg", "ml")).toBeNull(); // unidade não combina
+    expect(converterQuantidade("abc", "g")).toBeNull();
+  });
+
+  it("sugere o controle pelo nome", async () => {
+    const { sugerirControle } = await import("../lib/estoqueInsumos");
+    expect(sugerirControle("Cera de Coco")).toEqual({ controle: "exato", categoria: "insumo" });
+    expect(sugerirControle("Essência Desacelerar")).toEqual({ controle: "exato", categoria: "insumo" });
+    expect(sugerirControle("Corante Pó Para Velas Branco")).toEqual({ controle: "embalagem", categoria: "insumo" });
+    expect(sugerirControle("Pavio Natural - SEM PARAFINA (C2010)")).toEqual({ controle: "embalagem", categoria: "insumo" });
+    expect(sugerirControle("Caixinha")).toEqual({ controle: "exato", categoria: "embalagem" });
+    expect(sugerirControle("Tag Personalizada")).toEqual({ controle: "exato", categoria: "embalagem" });
+    expect(sugerirControle("Dióxido de Titânio")).toEqual({ controle: "embalagem", categoria: "insumo" });
+    expect(sugerirControle("Sem Corante")).toEqual({ controle: "sem_controle", categoria: "insumo" });
+  });
+});

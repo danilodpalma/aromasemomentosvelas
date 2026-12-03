@@ -7,6 +7,7 @@ export const TIPOS_MOVIMENTO_INSUMO = {
   compra: "Compra",
   producao: "Produção",
   ajuste: "Contagem",
+  abertura: "Aberta",
 } as const;
 
 export type TipoMovimentoInsumo = keyof typeof TIPOS_MOVIMENTO_INSUMO;
@@ -105,4 +106,97 @@ export function capacidadeProducao(
     }
   }
   return { unidades: unidades ?? 0, limitante, semCadastro };
+}
+
+// ---------------------------------------------------------------------------
+// Forma de controle do insumo
+// ---------------------------------------------------------------------------
+
+export type ControleInsumo = "exato" | "embalagem" | "sem_controle";
+export type CategoriaInsumo = "insumo" | "embalagem";
+
+export const CONTROLES: Record<ControleInsumo, { rotulo: string; ajuda: string }> = {
+  exato: {
+    rotulo: "Exato",
+    ajuda: "Saldo na unidade do insumo; a produção concluída dá baixa pela receita (cera, base, essência, recipiente).",
+  },
+  embalagem: {
+    rotulo: "Por embalagem",
+    ajuda: "Saldo em embalagens fechadas; a produção não dá baixa — registre \"Abri 1\" ao abrir (corantes, pós, pedras, pavio, fitas).",
+  },
+  sem_controle: {
+    rotulo: "Sem controle",
+    ajuda: "Não controla estoque; entra só no custo.",
+  },
+};
+
+export const CATEGORIAS_INSUMO: Record<CategoriaInsumo, string> = {
+  insumo: "Insumo de produção",
+  embalagem: "Embalagem (caixas, sacolas, tags, etiquetas, fitas)",
+};
+
+export const ehControlado = (controle: string | null | undefined) => controle === "exato" || controle === "embalagem";
+
+/**
+ * Quanto uma quantidade comprada (na unidade do insumo) vale no estoque:
+ * exato = a própria quantidade; por embalagem = quantidade ÷ conteúdo da
+ * embalagem (ex.: 14 g de corante em potes de 7 g = 2); sem controle = nada.
+ */
+export function quantidadeNoEstoque(
+  quantidade: number,
+  controle: string | null | undefined,
+  conteudoEmbalagem: number | null | undefined,
+): number | null {
+  if (controle === "exato") return Math.round(quantidade * 1000) / 1000;
+  if (controle === "embalagem") {
+    if (!conteudoEmbalagem || conteudoEmbalagem <= 0) return Math.round(quantidade * 1000) / 1000;
+    return Math.round((quantidade / conteudoEmbalagem) * 1000) / 1000;
+  }
+  return null;
+}
+
+/** Unidades aceitas na digitação e o fator para a unidade base do insumo. */
+const CONVERSOES: Record<string, Record<string, number>> = {
+  g: { g: 1, gr: 1, kg: 1000, mg: 0.001 },
+  ml: { ml: 1, l: 1000, lt: 1000 },
+  mt: { mt: 1, m: 1, cm: 0.01, mm: 0.001 },
+  m: { m: 1, mt: 1, cm: 0.01, mm: 0.001 },
+  und: { und: 1, un: 1, u: 1, unid: 1 },
+};
+
+/**
+ * Lê o que foi digitado e converte para a unidade do insumo:
+ * "10 kg" → 10000 (g) · "1,5 L" → 1500 (ml) · "30 cm" → 0,3 (mt) · "500" → 500.
+ * Devolve null se o texto não for um número ou a unidade não combinar.
+ */
+export function converterQuantidade(texto: string, unidadeInsumo: string | null | undefined): number | null {
+  const limpo = String(texto ?? "").trim().toLowerCase().replace(/\s+/g, "");
+  const m = limpo.match(/^(-?[\d.,]+)([a-z]*)$/);
+  if (!m) return null;
+  let numero = m[1];
+  // "1.500,5" (pt-BR) ou "1500.5"
+  if (numero.includes(",")) numero = numero.replace(/\./g, "").replace(",", ".");
+  const valor = Number(numero);
+  if (!Number.isFinite(valor)) return null;
+  const sufixo = m[2];
+  if (!sufixo) return valor;
+  const tabela = CONVERSOES[String(unidadeInsumo ?? "").toLowerCase()];
+  const fator = tabela?.[sufixo];
+  return fator == null ? null : Math.round(valor * fator * 1000) / 1000;
+}
+
+/** Sugestão inicial de controle/categoria pelo nome (o usuário ajusta no cadastro). */
+export function sugerirControle(nome: string): { controle: ControleInsumo; categoria: CategoriaInsumo } {
+  const n = normalizeText(nome);
+  if (/^sem\b/.test(n)) return { controle: "sem_controle", categoria: "insumo" };
+  if (/\b(caixa|caixinha|sacola|saquinho|saco|tag|etiqueta|fita|laco|papel seda|adesivo)/.test(n)) {
+    return { controle: "exato", categoria: "embalagem" };
+  }
+  if (/\b(corante|po |pó|pedra|strass|glitter|mica|pigmento|pavio|dioxido)/.test(n) || /\bpo\b/.test(n)) {
+    return { controle: "embalagem", categoria: "insumo" };
+  }
+  if (/\b(cera|parafina|base|essencia|recipiente|vidro|latinha|lata|pote|extrato|lauril|oleo|argila|manteiga|gesso)/.test(n)) {
+    return { controle: "exato", categoria: "insumo" };
+  }
+  return { controle: "sem_controle", categoria: "insumo" };
 }

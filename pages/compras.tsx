@@ -3,7 +3,8 @@ import { formatCurrencyInput, parseCurrencyInput } from "../lib/currency";
 import { useAuth } from "../context";
 import { authFetch } from "../lib/apiClient";
 import { COLORS } from "../styles/theme";
-import CompraForm, { CompraFormState } from "../components/compras/CompraForm";
+import CompraForm, { CAMPOS_FORNECEDOR_VAZIOS, CompraFormState } from "../components/compras/CompraForm";
+import { converterQuantidade } from "../lib/estoqueInsumos";
 import CompraTable from "../components/compras/CompraTable";
 import { useExclusao } from "../components/ConfirmarExclusao";
 
@@ -16,6 +17,7 @@ type Insumo = {
   unit?: string | null;
   stock?: number;
   unitCost?: number;
+  fornecedorId?: number | null;
 };
 
 type ItemRow = {
@@ -46,6 +48,9 @@ type Compra = {
   descricao?: string | null;
   valor: number;
   status: string;
+  fornecedorId?: number | null;
+  avaliacao?: number | null;
+  avaliacaoComentario?: string | null;
   itens?: Array<{
     id: number;
     insumoId?: number | null;
@@ -61,14 +66,25 @@ export default function Compras() {
   const { canEdit, canDelete } = useAuth();
   const { pedirExclusao, janelaExclusao } = useExclusao(authFetch);
   const [insumos, setInsumos] = useState<Insumo[]>([]);
-  const [form, setForm] = useState({
+  const [form, setForm] = useState<CompraFormState>({
     data: "",
     tipoLancamento: "Despesa",
     categoria: "",
     descricao: "",
     valor: "",
     status: "Aprovado",
+    ...CAMPOS_FORNECEDOR_VAZIOS,
   });
+  const [fornecedores, setFornecedores] = useState<{ id: number; nome: string; ativo: boolean }[]>([]);
+
+  useEffect(() => {
+    authFetch("/api/fornecedores")
+      .then(async (res) => {
+        const data = await res.json();
+        if (res.ok && Array.isArray(data)) setFornecedores(data);
+      })
+      .catch((error) => console.error("Falha ao carregar fornecedores:", error));
+  }, []);
   const [itens, setItens] = useState<ItemRow[]>([
     {
       insumoId: "",
@@ -143,6 +159,10 @@ export default function Compras() {
     if (field === "insumoId") {
       const insumo = insumos.find((item) => String(item.id) === value);
       next[index].unidade = insumo?.unit || "";
+      // Sem fornecedor escolhido: usa o fornecedor principal do insumo.
+      if (insumo?.fornecedorId && !form.fornecedorId) {
+        setForm((prev) => ({ ...prev, fornecedorId: String(insumo.fornecedorId) }));
+      }
       if (insumo) {
         next[index].custoUnitario = formatCurrencyInput(
           insumo.unitCost || 0,
@@ -151,7 +171,8 @@ export default function Compras() {
       }
     }
     if (field === "quantidade" || field === "custoUnitario") {
-      const quantidade = Number(next[index].quantidade || 0);
+      const quantidade =
+        converterQuantidade(next[index].quantidade || "0", next[index].unidade) ?? 0;
       const custoUnitario = Number(
         parseCurrencyInput(next[index].custoUnitario || "0"),
       );
@@ -190,6 +211,7 @@ export default function Compras() {
       descricao: "",
       valor: "",
       status: defaultStatusName,
+      ...CAMPOS_FORNECEDOR_VAZIOS,
     });
     setItens([
       {
@@ -212,6 +234,7 @@ export default function Compras() {
       descricao: "",
       valor: "",
       status: defaultStatusName,
+      ...CAMPOS_FORNECEDOR_VAZIOS,
     });
     setItens([
       {
@@ -235,6 +258,9 @@ export default function Compras() {
       descricao: compra.descricao || "",
       valor: formatCurrencyInput(compra.valor, 3),
       status: compra.status,
+      fornecedorId: compra.fornecedorId ? String(compra.fornecedorId) : "",
+      avaliacao: compra.avaliacao ? String(compra.avaliacao) : "",
+      avaliacaoComentario: compra.avaliacaoComentario ?? "",
     });
     setItens(
       (compra.itens || []).length > 0
@@ -262,12 +288,15 @@ export default function Compras() {
     e.preventDefault();
     const payload = {
       ...form,
+      fornecedorId: form.fornecedorId ? Number(form.fornecedorId) : null,
+      avaliacao: form.avaliacao ? Number(form.avaliacao) : null,
       valor: parseCurrencyInput(form.valor),
       itens: itens
         .filter((item) => item.insumoId)
         .map((item) => ({
           insumoId: Number(item.insumoId),
-          quantidade: Number(item.quantidade || 0),
+          // "10 kg" → 10000 g (unidade do insumo).
+          quantidade: converterQuantidade(item.quantidade || "0", item.unidade) ?? 0,
           unidade: item.unidade || undefined,
           custoUnitario: parseCurrencyInput(item.custoUnitario),
           custoTotal: parseCurrencyInput(item.custoTotal),
@@ -367,6 +396,7 @@ export default function Compras() {
             addItemRow={addItemRow}
             removeItemRow={removeItemRow}
             insumos={insumos}
+            fornecedores={fornecedores.filter((f) => f.ativo || String(f.id) === form.fornecedorId)}
             handleSubmit={handleSubmit}
             startNew={startNew}
             resetForm={resetForm}

@@ -7,7 +7,15 @@ import { authFetch } from "../lib/apiClient";
 import { COLORS } from "../styles/theme";
 import { useAuth } from "../context";
 import { formatarQuantidade } from "../lib/estoque";
-import { situacaoInsumo, TIPOS_MOVIMENTO_INSUMO, type SituacaoInsumo, type TipoMovimentoInsumo } from "../lib/estoqueInsumos";
+import {
+  CONTROLES,
+  ehControlado,
+  situacaoInsumo,
+  TIPOS_MOVIMENTO_INSUMO,
+  type ControleInsumo,
+  type SituacaoInsumo,
+  type TipoMovimentoInsumo,
+} from "../lib/estoqueInsumos";
 
 type Insumo = {
   id: number;
@@ -17,7 +25,27 @@ type Insumo = {
   stock: number;
   estoqueMinimo: number | null;
   unitCost: number;
+  controle: ControleInsumo;
+  categoria: "insumo" | "embalagem";
+  conteudoEmbalagem: number | null;
+  quantidadeCompra: number | null;
+  fornecedor: { id: number; nome: string } | null;
 };
+
+/** Saldo/mínimo na unidade de controle: embalagens ou a unidade do insumo. */
+function quantidadeControle(valor: number, insumo: Insumo) {
+  if (insumo.controle === "embalagem") {
+    return `${valor.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} emb.`;
+  }
+  return formatarQuantidade(valor, insumo.unit || "");
+}
+
+/** Valor do estoque: por embalagem = embalagens × conteúdo × custo por unidade. */
+function valorEmEstoque(insumo: Insumo) {
+  if (insumo.stock <= 0) return 0;
+  const quantidade = insumo.controle === "embalagem" ? insumo.stock * (insumo.conteudoEmbalagem || 0) : insumo.stock;
+  return quantidade * (insumo.unitCost || 0);
+}
 
 type Movimento = {
   id: number;
@@ -27,7 +55,7 @@ type Movimento = {
   referencia: string | null;
 };
 
-type Filtro = "todos" | "atencao" | "com_saldo";
+type Filtro = "controlados" | "atencao" | "embalagens" | "todos";
 
 const SITUACAO: Record<SituacaoInsumo, { rotulo: string; background: string; color: string }> = {
   zerado: { rotulo: "🔴 Zerado", background: "rgba(220, 38, 38, 0.12)", color: "#b91c1c" },
@@ -110,7 +138,7 @@ export default function SaldoInsumos() {
   const [inicio, setInicio] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [busca, setBusca] = useState("");
-  const [filtro, setFiltro] = useState<Filtro>("todos");
+  const [filtro, setFiltro] = useState<Filtro>("controlados");
   const [contando, setContando] = useState(false);
   const [contagem, setContagem] = useState<Record<number, string>>({});
   const [minimos, setMinimos] = useState<Record<number, string>>({});
@@ -137,14 +165,15 @@ export default function SaldoInsumos() {
   }, []);
 
   const ativos = insumos.filter((i) => i.active);
+  const controlados = ativos.filter((i) => ehControlado(i.controle));
   const situacaoDe = (i: Insumo) => situacaoInsumo(i.stock, i.estoqueMinimo);
 
-  const totais = ativos.reduce(
+  const totais = controlados.reduce(
     (acc, i) => {
       const s = situacaoDe(i);
       if (s === "abaixo") acc.abaixo += 1;
       if (s === "zerado" && i.estoqueMinimo) acc.zeradosComMinimo += 1;
-      if (i.stock > 0) acc.valor += i.stock * (i.unitCost || 0);
+      acc.valor += valorEmEstoque(i);
       return acc;
     },
     { abaixo: 0, zeradosComMinimo: 0, valor: 0 },
@@ -155,12 +184,34 @@ export default function SaldoInsumos() {
     return ativos
       .filter((i) => !termo || i.name.toLowerCase().includes(termo))
       .filter((i) => {
-        if (contando || filtro === "todos") return true;
-        if (filtro === "com_saldo") return i.stock !== 0;
+        // A contagem mostra só os insumos controlados.
+        if (contando) return ehControlado(i.controle);
+        if (filtro === "todos") return true;
+        if (filtro === "controlados") return ehControlado(i.controle);
+        if (filtro === "embalagens") return i.categoria === "embalagem";
         const s = situacaoDe(i);
-        return s === "abaixo" || (s === "zerado" && i.estoqueMinimo != null);
+        return ehControlado(i.controle) && (s === "abaixo" || (s === "zerado" && i.estoqueMinimo != null));
       });
   }, [ativos, busca, filtro, contando]);
+
+  async function abrirEmbalagem(insumo: Insumo) {
+    const res = await authFetch("/api/estoque-insumos", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ acao: "abrir", insumoId: insumo.id, quantidade: 1 }),
+    });
+    if (!res.ok) {
+      setMensagem({ texto: await lerErro(res, "Não foi possível registrar."), erro: true });
+      return;
+    }
+    setMensagem({ texto: `Registrado: 1 embalagem de ${insumo.name} aberta.`, erro: false });
+    setHistorico((prev) => {
+      const next = { ...prev };
+      delete next[insumo.id];
+      return next;
+    });
+    await carregar();
+  }
 
   function iniciarContagem() {
     setContagem(Object.fromEntries(insumos.map((i) => [i.id, numeroBr(i.stock)])));
@@ -244,8 +295,9 @@ export default function SaldoInsumos() {
     <div>
       <h2>Saldo de insumos</h2>
       <p>
-        Quanto há de cada insumo: entra com as compras (Aprovadas/Recebidas), sai ao concluir produções e é corrigido
-        pelas contagens. Defina o estoque mínimo para ser avisado antes de acabar.
+        Quanto há de cada insumo controlado. <strong>Exato</strong>: entra com as compras e sai ao concluir produções.{" "}
+        <strong>Por embalagem</strong> (corantes, pós, pedras, pavio, fitas): conta embalagens fechadas — clique em
+        “Abri 1” ao abrir uma. A forma de controle de cada insumo é definida no cadastro de Insumos.
       </p>
 
       {mensagem && (
@@ -293,16 +345,17 @@ export default function SaldoInsumos() {
             <div style={{ color: COLORS.grayText, fontSize: 14 }}>
               {contando
                 ? "Digite o saldo contado e, se quiser, o estoque mínimo. Só o que mudar é salvo."
-                : `${filtrados.length} insumo(s) ativo(s)`}
+                : `${filtrados.length} insumo(s)`}
             </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             {!contando &&
               (
                 [
-                  ["todos", "Todos"],
+                  ["controlados", "Controlados"],
                   ["atencao", "Precisam de compra"],
-                  ["com_saldo", "Com saldo"],
+                  ["embalagens", "Embalagens"],
+                  ["todos", "Todos"],
                 ] as const
               ).map(([valor, rotulo]) => {
                 const ativo = filtro === valor;
@@ -379,13 +432,13 @@ export default function SaldoInsumos() {
               <thead style={{ background: "rgba(255,255,255,0.35)" }}>
                 <tr>
                   <th style={{ ...thStyle, textAlign: "left" }}>Insumo</th>
-                  <th style={thStyle}>Unidade</th>
+                  <th style={thStyle}>Controle</th>
                   <th style={thStyle}>{contando ? "Saldo contado" : "Saldo"}</th>
                   <th style={thStyle}>{contando ? "Mínimo" : "Mínimo"}</th>
                   {!contando && <th style={thStyle}>Situação</th>}
-                  {!contando && <th style={thStyle}>Custo médio</th>}
+                  {!contando && <th style={thStyle}>Fornecedor</th>}
                   {!contando && <th style={thStyle}>Valor em estoque</th>}
-                  {!contando && <th style={thStyle}>Histórico</th>}
+                  {!contando && <th style={thStyle}>Ações</th>}
                 </tr>
               </thead>
               <tbody>
@@ -396,8 +449,18 @@ export default function SaldoInsumos() {
                   return (
                     <Fragment key={i.id}>
                       <tr style={{ background: index % 2 === 0 ? COLORS.tableRowEven : COLORS.tableRowOdd }}>
-                        <td style={{ ...tdStyle, textAlign: "left", fontWeight: 700 }}>{i.name}</td>
-                        <td style={tdStyle}>{unidade || "—"}</td>
+                        <td style={{ ...tdStyle, textAlign: "left", fontWeight: 700 }}>
+                          {i.name}
+                          {i.controle === "embalagem" && i.conteudoEmbalagem && (
+                            <div style={{ fontSize: 11, fontWeight: 400, color: COLORS.grayText }}>
+                              1 emb. = {formatarQuantidade(i.conteudoEmbalagem, unidade)}
+                            </div>
+                          )}
+                        </td>
+                        <td style={tdStyle} title={CONTROLES[i.controle]?.ajuda}>
+                          {CONTROLES[i.controle]?.rotulo ?? i.controle}
+                          {i.controle === "exato" && unidade && <span style={{ color: COLORS.grayText }}> ({unidade})</span>}
+                        </td>
                         <td style={tdStyle}>
                           {contando ? (
                             <input
@@ -408,7 +471,11 @@ export default function SaldoInsumos() {
                               style={{ ...inputNumero, background: contagem[i.id] !== numeroBr(i.stock) ? "#fffbeb" : "#fff" }}
                             />
                           ) : (
-                            <strong style={{ color: i.stock < 0 ? "#b91c1c" : undefined }}>{formatarQuantidade(i.stock, unidade)}</strong>
+                            ehControlado(i.controle) ? (
+                              <strong style={{ color: i.stock < 0 ? "#b91c1c" : undefined }}>{quantidadeControle(i.stock, i)}</strong>
+                            ) : (
+                              <span style={{ color: COLORS.grayText }}>não controla</span>
+                            )
                           )}
                         </td>
                         <td style={tdStyle}>
@@ -422,7 +489,7 @@ export default function SaldoInsumos() {
                               style={inputNumero}
                             />
                           ) : i.estoqueMinimo != null ? (
-                            formatarQuantidade(i.estoqueMinimo, unidade)
+                            quantidadeControle(i.estoqueMinimo, i)
                           ) : (
                             <span style={{ color: COLORS.grayText }}>—</span>
                           )}
@@ -430,17 +497,30 @@ export default function SaldoInsumos() {
                         {!contando && (
                           <>
                             <td style={tdStyle}>
-                              <span style={badge(SITUACAO[s].background, SITUACAO[s].color)}>{SITUACAO[s].rotulo}</span>
+                              {ehControlado(i.controle) ? (
+                                <span style={badge(SITUACAO[s].background, SITUACAO[s].color)}>{SITUACAO[s].rotulo}</span>
+                              ) : (
+                                "—"
+                              )}
                             </td>
+                            <td style={tdStyle}>{i.fornecedor?.nome ?? "—"}</td>
+                            <td style={tdStyle}>{valorEmEstoque(i) > 0 ? reais(valorEmEstoque(i)) : "—"}</td>
                             <td style={tdStyle}>
-                              {reais(i.unitCost || 0)}
-                              {unidade && <span style={{ color: COLORS.grayText }}>/{unidade}</span>}
-                            </td>
-                            <td style={tdStyle}>{i.stock > 0 ? reais(i.stock * (i.unitCost || 0)) : "—"}</td>
-                            <td style={tdStyle}>
-                              <button type="button" onClick={() => void alternarHistorico(i.id)} style={smallButton(COLORS.primary)}>
-                                {movimentos ? "Esconder" : "Ver"}
-                              </button>
+                              <div style={{ display: "flex", gap: 6, justifyContent: "center" }}>
+                                {canEdit && i.controle === "embalagem" && (
+                                  <button
+                                    type="button"
+                                    title="Registrar que abriu 1 embalagem (sai do saldo)"
+                                    onClick={() => void abrirEmbalagem(i)}
+                                    style={smallButton(COLORS.success)}
+                                  >
+                                    Abri 1
+                                  </button>
+                                )}
+                                <button type="button" onClick={() => void alternarHistorico(i.id)} style={smallButton(COLORS.primary)}>
+                                  {movimentos ? "Esconder" : "Histórico"}
+                                </button>
+                              </div>
                             </td>
                           </>
                         )}
@@ -469,7 +549,7 @@ export default function SaldoInsumos() {
                                         }}
                                       >
                                         {mov.quantidade > 0 ? "+" : "−"}
-                                        {formatarQuantidade(Math.abs(mov.quantidade), unidade)}
+                                        {quantidadeControle(Math.abs(mov.quantidade), i)}
                                       </td>
                                       <td style={{ padding: 6, color: COLORS.grayTextAlt }}>{mov.referencia ?? ""}</td>
                                     </tr>

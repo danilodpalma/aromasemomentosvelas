@@ -403,8 +403,12 @@ export default function Dashboard() {
         const negativos = prontos.filter((m: { saldo: number }) => m.saldo < 0);
         setAlertasEstoque({
           insumosAbaixo: insumos.filter(
-            (i: { active: boolean; stock: number; estoqueMinimo: number | null }) =>
-              i.active && i.estoqueMinimo != null && i.estoqueMinimo > 0 && i.stock < i.estoqueMinimo,
+            (i: { active: boolean; stock: number; estoqueMinimo: number | null; controle?: string }) =>
+              i.active &&
+              (i.controle === "exato" || i.controle === "embalagem") &&
+              i.estoqueMinimo != null &&
+              i.estoqueMinimo > 0 &&
+              i.stock < i.estoqueMinimo,
           ).length,
           aProduzir: negativos.reduce((soma: number, m: { saldo: number }) => soma - m.saldo, 0),
           modelosAProduzir: negativos.length,

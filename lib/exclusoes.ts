@@ -14,6 +14,7 @@ export const ENTIDADES: Record<string, string> = {
   compra: "Compra/Despesa",
   parametro: "Parâmetro",
   usuario: "Usuário",
+  fornecedor: "Fornecedor",
 };
 
 /** Motivo limpo, ou null se não tiver o mínimo de letras. */

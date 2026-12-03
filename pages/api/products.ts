@@ -1,12 +1,41 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { prisma } from "../../lib/prisma";
 import { withApiErrorHandling } from "../../lib/api";
-import { requireDataAccess } from "../../lib/auth";
+import { HttpError, requireDataAccess } from "../../lib/auth";
 import { exigirMotivo, registrarExclusao } from "../../lib/exclusoesDb";
 import {
   describeInsumoUsage,
   renameInsumoReferences,
 } from "../../lib/references";
+
+const CONTROLES_VALIDOS = ["exato", "embalagem", "sem_controle"];
+const CATEGORIAS_VALIDAS = ["insumo", "embalagem"];
+
+/** Campos de estoque/compra do insumo (só os enviados; vazio = limpa). */
+function camposDeControle(body: any) {
+  const numeroOpcional = (valor: unknown) => {
+    if (valor === null || valor === "") return null;
+    const n = Number(valor);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  const dados: Record<string, unknown> = {};
+  if (body?.controle !== undefined) {
+    if (!CONTROLES_VALIDOS.includes(body.controle)) throw new HttpError(400, "Forma de controle inválida.");
+    dados.controle = body.controle;
+  }
+  if (body?.categoria !== undefined) {
+    if (!CATEGORIAS_VALIDAS.includes(body.categoria)) throw new HttpError(400, "Categoria inválida.");
+    dados.categoria = body.categoria;
+  }
+  if (body?.conteudoEmbalagem !== undefined) dados.conteudoEmbalagem = numeroOpcional(body.conteudoEmbalagem);
+  if (body?.quantidadeCompra !== undefined) dados.quantidadeCompra = numeroOpcional(body.quantidadeCompra);
+  if (body?.estoqueMinimo !== undefined) dados.estoqueMinimo = numeroOpcional(body.estoqueMinimo);
+  if (body?.fornecedorId !== undefined) {
+    const id = Number(body.fornecedorId);
+    dados.fornecedorId = Number.isInteger(id) && id > 0 ? id : null;
+  }
+  return dados;
+}
 
 export default withApiErrorHandling(async function handler(
   req: NextApiRequest,
@@ -20,6 +49,7 @@ export default withApiErrorHandling(async function handler(
   if (req.method === "GET") {
     const insumos = await prisma.insumo.findMany({
       orderBy: [{ name: "asc" }, { createdAt: "desc" }],
+      include: { fornecedor: { select: { id: true, nome: true } } },
     });
     const parsed = insumos.map((item) => ({
       ...item,
@@ -70,6 +100,7 @@ export default withApiErrorHandling(async function handler(
           : null,
         isBase: isBase != null ? Boolean(isBase) : false,
         active: active != null ? Boolean(active) : true,
+        ...camposDeControle(req.body),
       } as any,
     });
 
@@ -135,6 +166,7 @@ export default withApiErrorHandling(async function handler(
             : existing.productTypes,
           isBase: isBase != null ? Boolean(isBase) : false,
           active: active != null ? Boolean(active) : existing.active,
+          ...camposDeControle(req.body),
         } as any,
       });
     });

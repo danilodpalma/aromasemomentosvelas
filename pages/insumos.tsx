@@ -3,7 +3,8 @@ import { formatCurrencyInput, parseCurrencyInput } from "../lib/currency";
 import { useAuth } from "../context";
 import { authFetch } from "../lib/apiClient";
 import { COLORS } from "../styles/theme";
-import InsumoForm, { InsumoFormState } from "../components/insumos/InsumoForm";
+import InsumoForm, { CAMPOS_ESTOQUE_VAZIOS, InsumoFormState } from "../components/insumos/InsumoForm";
+import { converterQuantidade, sugerirControle, type CategoriaInsumo, type ControleInsumo } from "../lib/estoqueInsumos";
 import InsumoTable from "../components/insumos/InsumoTable";
 import { useExclusao } from "../components/ConfirmarExclusao";
 
@@ -18,6 +19,12 @@ type Insumo = {
   description?: string;
   productTypes?: string[];
   isBase?: boolean;
+  controle?: ControleInsumo;
+  categoria?: CategoriaInsumo;
+  conteudoEmbalagem?: number | null;
+  estoqueMinimo?: number | null;
+  quantidadeCompra?: number | null;
+  fornecedorId?: number | null;
 };
 
 type Parameter = {
@@ -33,6 +40,7 @@ export default function Insumos() {
   const [insumos, setInsumos] = useState<Insumo[]>([]);
   const [unitOptions, setUnitOptions] = useState<Parameter[]>([]);
   const [productTypeOptions, setProductTypeOptions] = useState<Parameter[]>([]);
+  const [fornecedores, setFornecedores] = useState<{ id: number; nome: string; ativo: boolean }[]>([]);
   const [formMode, setFormMode] = useState<"create" | "edit" | "idle">("idle");
   const [form, setForm] = useState<InsumoFormState>({
     name: "",
@@ -43,6 +51,7 @@ export default function Insumos() {
     description: "",
     active: true,
     isBase: false,
+    ...CAMPOS_ESTOQUE_VAZIOS,
   });
 
   // ← Coloque este useEffect logo abaixo do useState
@@ -57,11 +66,31 @@ export default function Insumos() {
         description: "",
         active: true,
         isBase: false,
+        ...CAMPOS_ESTOQUE_VAZIOS,
       });
     }
   }, [formMode]);
 
   const [editingId, setEditingId] = useState<number | null>(null);
+
+  // Fornecedores para o "fornecedor principal" do insumo.
+  useEffect(() => {
+    authFetch("/api/fornecedores")
+      .then(async (res) => {
+        const data = await res.json();
+        if (res.ok && Array.isArray(data)) setFornecedores(data);
+      })
+      .catch((error) => console.error("Falha ao carregar fornecedores:", error));
+  }, []);
+
+  // Insumo novo: sugere controle/categoria pelo nome até o usuário escolher.
+  useEffect(() => {
+    if (formMode !== "create" || form.controleManual || !form.name.trim()) return;
+    const sugestao = sugerirControle(form.name);
+    if (sugestao.controle !== form.controle || sugestao.categoria !== form.categoria) {
+      setForm((prev) => ({ ...prev, ...sugestao }));
+    }
+  }, [formMode, form.name, form.controleManual, form.controle, form.categoria]);
   const [message, setMessage] = useState<string>("");
   const [searchTerm, setSearchTerm] = useState("");
   const [showActiveOnly, setShowActiveOnly] = useState(true);
@@ -199,6 +228,7 @@ export default function Insumos() {
       description: "",
       active: true,
       isBase: false,
+      ...CAMPOS_ESTOQUE_VAZIOS,
     });
     if (shouldClearMessage) {
       setMessage("");
@@ -217,6 +247,7 @@ export default function Insumos() {
       description: "",
       active: true,
       isBase: false,
+      ...CAMPOS_ESTOQUE_VAZIOS,
     });
     setMessage("");
   }
@@ -233,6 +264,13 @@ export default function Insumos() {
       description: item.description ?? "",
       active: item.active ?? true,
       isBase: item.isBase ?? false,
+      controle: item.controle ?? "sem_controle",
+      categoria: item.categoria ?? "insumo",
+      controleManual: true,
+      conteudoEmbalagem: item.conteudoEmbalagem != null ? String(item.conteudoEmbalagem).replace(".", ",") : "",
+      estoqueMinimo: item.estoqueMinimo != null ? String(item.estoqueMinimo).replace(".", ",") : "",
+      quantidadeCompra: item.quantidadeCompra != null ? String(item.quantidadeCompra).replace(".", ",") : "",
+      fornecedorId: item.fornecedorId ? String(item.fornecedorId) : "",
     });
     setMessage("Edição de insumo ativa. Faça as alterações e salve.");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -279,6 +317,16 @@ export default function Insumos() {
           description: form.description,
           active: form.active,
           isBase: form.isBase,
+          controle: form.controle,
+          categoria: form.categoria,
+          // Aceita "10 kg", "1 L", "50 m"… convertendo para a unidade do insumo.
+          conteudoEmbalagem: converterQuantidade(form.conteudoEmbalagem, form.unit),
+          estoqueMinimo:
+            form.controle === "embalagem"
+              ? converterQuantidade(form.estoqueMinimo, null)
+              : converterQuantidade(form.estoqueMinimo, form.unit),
+          quantidadeCompra: converterQuantidade(form.quantidadeCompra, form.unit),
+          fornecedorId: form.fornecedorId ? Number(form.fornecedorId) : null,
         }),
       });
 
@@ -342,6 +390,7 @@ export default function Insumos() {
             editingId={editingId}
             form={form}
             setForm={setForm}
+            fornecedores={fornecedores.filter((f) => f.ativo || String(f.id) === form.fornecedorId)}
             unitOptions={unitOptions}
             productTypeOptions={productTypeOptions}
             nameInputRef={nameInputRef}

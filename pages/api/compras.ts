@@ -72,6 +72,24 @@ async function applyInventoryEffect(
   });
 }
 
+/** Fornecedor e avaliação da compra (nota 1 a 5 + comentário). */
+function camposFornecedor(body: any) {
+  const dados: { fornecedorId?: number | null; avaliacao?: number | null; avaliacaoComentario?: string | null } = {};
+  if (body?.fornecedorId !== undefined) {
+    const id = Number(body.fornecedorId);
+    dados.fornecedorId = Number.isInteger(id) && id > 0 ? id : null;
+  }
+  if (body?.avaliacao !== undefined) {
+    const nota = Number(body.avaliacao);
+    dados.avaliacao = Number.isInteger(nota) && nota >= 1 && nota <= 5 ? nota : null;
+  }
+  if (body?.avaliacaoComentario !== undefined) {
+    const texto = String(body.avaliacaoComentario ?? "").trim();
+    dados.avaliacaoComentario = texto ? texto.slice(0, 500) : null;
+  }
+  return dados;
+}
+
 export default withApiErrorHandling(async function handler(
   req: NextApiRequest,
   res: NextApiResponse,
@@ -81,7 +99,7 @@ export default withApiErrorHandling(async function handler(
   if (req.method === "GET") {
     const compras = await prisma.compra.findMany({
       orderBy: { data: "desc" },
-      include: { itens: { include: { insumo: true } } },
+      include: { itens: { include: { insumo: true } }, fornecedor: { select: { id: true, nome: true } } },
     });
 
     return res.status(200).json(compras.map(mapCompra));
@@ -106,6 +124,7 @@ export default withApiErrorHandling(async function handler(
         descricao: descricao ? String(descricao) : null,
         valor: toNumber(valor, 0),
         status: parsedStatus,
+        ...camposFornecedor(req.body),
       },
     });
 
@@ -147,7 +166,7 @@ export default withApiErrorHandling(async function handler(
 
     const created = await prisma.compra.findUnique({
       where: { id: compra.id },
-      include: { itens: { include: { insumo: true } } },
+      include: { itens: { include: { insumo: true } }, fornecedor: { select: { id: true, nome: true } } },
     });
     if (created) await sincronizarEstoqueDaCompra(prisma, created);
 
@@ -204,6 +223,7 @@ export default withApiErrorHandling(async function handler(
         descricao: descricao != null ? String(descricao) : existing.descricao,
         valor: toNumber(valor, existing.valor),
         status: parsedStatus,
+        ...camposFornecedor(req.body),
       },
     });
 
@@ -241,7 +261,7 @@ export default withApiErrorHandling(async function handler(
 
     const updated = await prisma.compra.findUnique({
       where: { id },
-      include: { itens: { include: { insumo: true } } },
+      include: { itens: { include: { insumo: true } }, fornecedor: { select: { id: true, nome: true } } },
     });
     if (updated) await sincronizarEstoqueDaCompra(prisma, updated);
 

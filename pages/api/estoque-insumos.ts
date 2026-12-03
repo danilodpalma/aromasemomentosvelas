@@ -11,6 +11,7 @@ import { withApiErrorHandling } from "../../lib/api";
 import { HttpError, requireDataAccess } from "../../lib/auth";
 import { ajustesContagemInsumos } from "../../lib/estoqueInsumos";
 import {
+  abrirEmbalagens,
   CATEGORIA_INICIO_INSUMOS,
   inicioControleInsumos,
   recalcularEstoqueInsumos,
@@ -50,11 +51,38 @@ export default withApiErrorHandling(async function handler(
     const [inicio, insumos] = await Promise.all([
       inicioControleInsumos(prisma),
       prisma.insumo.findMany({
-        select: { id: true, name: true, unit: true, active: true, stock: true, estoqueMinimo: true, unitCost: true },
+        select: {
+          id: true,
+          name: true,
+          unit: true,
+          active: true,
+          stock: true,
+          estoqueMinimo: true,
+          unitCost: true,
+          controle: true,
+          categoria: true,
+          conteudoEmbalagem: true,
+          quantidadeCompra: true,
+          fornecedor: { select: { id: true, nome: true } },
+        },
         orderBy: { name: "asc" },
       }),
     ]);
     return res.status(200).json({ inicio, insumos });
+  }
+
+  // "Abri N embalagens" (só insumos controlados por embalagem).
+  if (req.method === "POST" && req.body?.acao === "abrir") {
+    const insumoId = Number(req.body?.insumoId);
+    const quantidade = Number(req.body?.quantidade ?? 1);
+    if (!Number.isInteger(insumoId) || !Number.isInteger(quantidade) || quantidade <= 0) {
+      throw new HttpError(400, "Informe quantas embalagens foram abertas.");
+    }
+    const insumo = await prisma.insumo.findUnique({ where: { id: insumoId } });
+    if (!insumo) throw new HttpError(404, "Insumo não encontrado.");
+    if (insumo.controle !== "embalagem") throw new HttpError(409, "Este insumo não é controlado por embalagem.");
+    await prisma.$transaction((tx) => abrirEmbalagens(tx, insumoId, quantidade));
+    return res.status(200).json({ ok: true });
   }
 
   if (req.method === "POST") {

@@ -48,7 +48,8 @@ export default withApiErrorHandling(async function handler(
       inicioControleInsumos(prisma),
       saldosPorModelo(prisma),
       prisma.modelo.findMany({ orderBy: { nome: "asc" } }),
-      prisma.insumo.findMany({ select: { name: true, stock: true } }),
+      // "Dá para produzir" considera só os insumos de controle exato.
+      prisma.insumo.findMany({ where: { controle: "exato" }, select: { name: true, stock: true } }),
     ]);
     // "Dá para produzir" só faz sentido depois da contagem inicial de insumos.
     const saldoInsumo = new Map(insumos.map((i) => [chaveInsumo(i.name), i.stock]));

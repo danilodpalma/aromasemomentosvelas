@@ -1,6 +1,7 @@
 import { RefObject } from "react";
 import { formatCurrencyInput, sanitizeCurrencyInput } from "../../lib/currency";
 import { COLORS } from "../../styles/theme";
+import { CATEGORIAS_INSUMO, CONTROLES, type CategoriaInsumo, type ControleInsumo } from "../../lib/estoqueInsumos";
 
 export type InsumoFormState = {
   name: string;
@@ -11,6 +12,25 @@ export type InsumoFormState = {
   description: string;
   active: boolean;
   isBase: boolean;
+  // Estoque e compra
+  controle: ControleInsumo;
+  categoria: CategoriaInsumo;
+  /** true quando o usuário escolheu o controle (não sobrescrever pela sugestão do nome). */
+  controleManual: boolean;
+  conteudoEmbalagem: string;
+  estoqueMinimo: string;
+  quantidadeCompra: string;
+  fornecedorId: string;
+};
+
+export const CAMPOS_ESTOQUE_VAZIOS = {
+  controle: "sem_controle" as ControleInsumo,
+  categoria: "insumo" as CategoriaInsumo,
+  controleManual: false,
+  conteudoEmbalagem: "",
+  estoqueMinimo: "",
+  quantidadeCompra: "",
+  fornecedorId: "",
 };
 
 type Parameter = {
@@ -26,6 +46,7 @@ type Props = {
   setForm: React.Dispatch<React.SetStateAction<InsumoFormState>>;
   unitOptions: Parameter[];
   productTypeOptions: Parameter[];
+  fornecedores: { id: number; nome: string }[];
   nameInputRef: RefObject<HTMLInputElement>;
   onSubmit: (event: React.FormEvent) => void;
   onStartNew: () => void;
@@ -39,6 +60,7 @@ export default function InsumoForm({
   setForm,
   unitOptions,
   productTypeOptions,
+  fornecedores,
   nameInputRef,
   onSubmit,
   onStartNew,
@@ -285,6 +307,109 @@ export default function InsumoForm({
             }}
           />
         </label>
+        <fieldset
+          disabled={formMode === "idle"}
+          style={{ border: "none", padding: 0, margin: "4px 0 12px", minWidth: 0 }}
+        >
+          <div
+            style={{
+              margin: "8px 0 12px",
+              paddingTop: 12,
+              borderTop: "1px solid rgba(166, 116, 71, 0.3)",
+              fontWeight: 700,
+              color: COLORS.primaryDark,
+            }}
+          >
+            Estoque e compra
+          </div>
+          {/* Duas colunas alinhadas pelo topo: rótulo numa linha, campo, ajuda embaixo. */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+              columnGap: 16,
+              alignItems: "start",
+            }}
+          >
+            <Campo rotulo="Categoria">
+              <select
+                value={form.categoria}
+                onChange={(e) => setForm({ ...form, categoria: e.target.value as CategoriaInsumo })}
+                style={campoEstoque}
+              >
+                {Object.entries(CATEGORIAS_INSUMO).map(([valor, rotulo]) => (
+                  <option key={valor} value={valor}>
+                    {rotulo}
+                  </option>
+                ))}
+              </select>
+            </Campo>
+            <Campo rotulo="Controle de estoque" ajuda={CONTROLES[form.controle].ajuda}>
+              <select
+                value={form.controle}
+                onChange={(e) => setForm({ ...form, controle: e.target.value as ControleInsumo, controleManual: true })}
+                style={campoEstoque}
+              >
+                {Object.entries(CONTROLES).map(([valor, { rotulo }]) => (
+                  <option key={valor} value={valor}>
+                    {rotulo}
+                  </option>
+                ))}
+              </select>
+            </Campo>
+            {form.controle === "embalagem" && (
+              <Campo
+                rotulo={`Conteúdo de 1 embalagem (${form.unit || "unidade"})`}
+                ajuda="Na compra, a quantidade é convertida em embalagens."
+              >
+                <input
+                  inputMode="decimal"
+                  value={form.conteudoEmbalagem}
+                  placeholder={form.unit === "g" ? "ex.: 7 (pote de 7 g)" : form.unit === "mt" ? "ex.: 50 (rolo de 50 m)" : "ex.: 7"}
+                  onChange={(e) => setForm({ ...form, conteudoEmbalagem: e.target.value })}
+                  style={campoEstoque}
+                />
+              </Campo>
+            )}
+            {form.controle !== "sem_controle" && (
+              <Campo rotulo={`Estoque mínimo (${form.controle === "embalagem" ? "embalagens" : form.unit || "unidade"})`}>
+                <input
+                  inputMode="decimal"
+                  value={form.estoqueMinimo}
+                  placeholder={form.controle === "embalagem" ? "ex.: 1" : form.unit === "g" ? "ex.: 3 kg" : "ex.: 500"}
+                  onChange={(e) => setForm({ ...form, estoqueMinimo: e.target.value })}
+                  style={campoEstoque}
+                />
+              </Campo>
+            )}
+            <Campo
+              rotulo={`Quantidade padrão de compra (${form.unit || "unidade"})`}
+              ajuda="Usada na lista de compras. Aceita kg, L, m, cm."
+            >
+              <input
+                inputMode="decimal"
+                value={form.quantidadeCompra}
+                placeholder={form.unit === "g" ? "ex.: 10 kg" : form.unit === "ml" ? "ex.: 1 L" : "ex.: 50"}
+                onChange={(e) => setForm({ ...form, quantidadeCompra: e.target.value })}
+                style={campoEstoque}
+              />
+            </Campo>
+            <Campo rotulo="Fornecedor principal">
+              <select
+                value={form.fornecedorId}
+                onChange={(e) => setForm({ ...form, fornecedorId: e.target.value })}
+                style={campoEstoque}
+              >
+                <option value="">—</option>
+                {fornecedores.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.nome}
+                  </option>
+                ))}
+              </select>
+            </Campo>
+          </div>
+        </fieldset>
         {formMode === "edit" && (
           <label style={{ display: "block", marginBottom: 12 }}>
             Status do insumo
@@ -370,5 +495,33 @@ export default function InsumoForm({
         </div>
       </form>
     </div>
+  );
+}
+
+// Mesmo estilo dos campos de cima (Nome, Unidade…), com altura igual para select e input.
+const campoEstoque: React.CSSProperties = {
+  width: "100%",
+  height: 38,
+  marginTop: 6,
+  padding: "0 8px",
+  background: COLORS.white,
+  borderColor: COLORS.primary,
+  borderWidth: 1,
+  borderStyle: "solid",
+  borderRadius: 6,
+  boxSizing: "border-box",
+  font: "inherit",
+};
+
+/** Campo da seção Estoque e compra: rótulo em uma linha, campo e ajuda embaixo. */
+function Campo({ rotulo, ajuda, children }: { rotulo: string; ajuda?: string; children: React.ReactNode }) {
+  return (
+    <label style={{ display: "block", marginBottom: 12, minWidth: 0 }}>
+      <span style={{ display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={rotulo}>
+        {rotulo}
+      </span>
+      {children}
+      {ajuda && <span style={{ display: "block", marginTop: 4, fontSize: 11.5, color: COLORS.grayText }}>{ajuda}</span>}
+    </label>
   );
 }

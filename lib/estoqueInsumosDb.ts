@@ -2,7 +2,7 @@
 // Estoque de insumos no banco (somente nas rotas de API). O saldo de cada
 // insumo (Insumo.stock) é sempre recalculado a partir dos movimentos.
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { baixasDaProducao, chaveInsumo, compraDaEntrada, entradasDaCompra } from "./estoqueInsumos";
+import { baixasDaProducao, chaveInsumo, compraDaEntrada, entradasDaCompra, quantidadeNoEstoque } from "./estoqueInsumos";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -45,7 +45,19 @@ export async function sincronizarEstoqueDaCompra(
 ) {
   const anteriores = await db.movimentoInsumo.findMany({ where: { compraId: compra.id }, select: { insumoId: true } });
   await db.movimentoInsumo.deleteMany({ where: { compraId: compra.id } });
-  const entradas = compraDaEntrada(compra.status) ? entradasDaCompra(compra.itens) : [];
+  // Cada insumo entra conforme o seu controle: exato na unidade; por embalagem
+  // em embalagens (quantidade ÷ conteúdo); sem controle não entra.
+  const insumos = await db.insumo.findMany({
+    where: { id: { in: compra.itens.map((i) => i.insumoId) } },
+    select: { id: true, controle: true, conteudoEmbalagem: true },
+  });
+  const porId = new Map(insumos.map((i) => [i.id, i]));
+  const convertidos = compra.itens.flatMap((item) => {
+    const insumo = porId.get(item.insumoId);
+    const quantidade = insumo ? quantidadeNoEstoque(item.quantidade, insumo.controle, insumo.conteudoEmbalagem) : null;
+    return quantidade == null ? [] : [{ insumoId: item.insumoId, quantidade }];
+  });
+  const entradas = compraDaEntrada(compra.status) ? entradasDaCompra(convertidos) : [];
   if (entradas.length) {
     await db.movimentoInsumo.createMany({
       data: entradas.map((e) => ({ data: compra.data, insumoId: e.insumoId, quantidade: e.quantidade, tipo: "compra", compraId: compra.id })),
@@ -64,9 +76,12 @@ export async function baixarInsumosDaProducao(
   data: Date,
 ) {
   if (!(await inicioControleInsumos(db))) return { desconhecidos: [] as string[] };
-  const insumos = await db.insumo.findMany({ select: { id: true, name: true } });
-  const idPorChave = new Map(insumos.map((i) => [chaveInsumo(i.name), i.id]));
-  const { baixas, desconhecidos } = baixasDaProducao(producao.consumos, idPorChave);
+  const insumos = await db.insumo.findMany({ select: { id: true, name: true, controle: true } });
+  // Só os de controle exato saem pela receita; por embalagem/sem controle ficam de fora.
+  const idPorChave = new Map(insumos.filter((i) => i.controle === "exato").map((i) => [chaveInsumo(i.name), i.id]));
+  const naoExatos = new Set(insumos.filter((i) => i.controle !== "exato").map((i) => chaveInsumo(i.name)));
+  const { baixas, desconhecidos: semIdExato } = baixasDaProducao(producao.consumos, idPorChave);
+  const desconhecidos = semIdExato.filter((nome) => !naoExatos.has(chaveInsumo(nome)));
   if (baixas.length) {
     await db.movimentoInsumo.createMany({
       data: baixas.map((b) => ({ data, insumoId: b.insumoId, quantidade: b.quantidade, tipo: "producao", producaoId: producao.id })),
@@ -80,4 +95,12 @@ export async function baixarInsumosDaProducao(
 export async function insumosDosMovimentos(db: Db, where: { compraId?: number; producaoId?: number }) {
   const movimentos = await db.movimentoInsumo.findMany({ where, select: { insumoId: true } });
   return movimentos.map((m) => m.insumoId);
+}
+
+/** "Abri N embalagens" de um insumo controlado por embalagem (sai do saldo). */
+export async function abrirEmbalagens(db: Db, insumoId: number, quantidade: number, data = new Date()) {
+  await db.movimentoInsumo.create({
+    data: { data, insumoId, quantidade: -Math.abs(quantidade), tipo: "abertura", observacao: "Embalagem aberta" },
+  });
+  await recalcularEstoqueInsumos(db, [insumoId]);
 }

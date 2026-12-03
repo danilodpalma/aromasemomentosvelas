@@ -41,6 +41,17 @@ model Insumo {
   stock             Float        @default(0)
   // Abaixo disso o insumo aparece como "abaixo do mínimo" (null = sem alerta).
   estoqueMinimo     Float?
+  // "exato" (baixa pela receita) | "embalagem" (saldo em embalagens fechadas,
+  // baixa ao abrir) | "sem_controle" (só custo).
+  controle          String       @default("sem_controle")
+  // "insumo" | "embalagem" (caixas, sacolas, tags, etiquetas, fitas).
+  categoria         String       @default("insumo")
+  // Controle por embalagem: quanto vem em 1 embalagem (ex.: pote de 7 g).
+  conteudoEmbalagem Float?
+  // Quanto costuma comprar de cada vez (na unidade do insumo), para a lista de compras.
+  quantidadeCompra  Float?
+  fornecedorId      Int?
+  fornecedor        Fornecedor?  @relation(fields: [fornecedorId], references: [id])
   movimentos        MovimentoInsumo[]
   createdAt         DateTime     @default(now())
   sales             Sale[]
@@ -161,6 +172,11 @@ model Compra {
   valor           Float
   status          String       @default("Pendente")
   createdAt       DateTime     @default(now())
+  fornecedorId    Int?
+  // Nota da compra (1 a 5) e comentário sobre a qualidade.
+  avaliacao       Int?
+  avaliacaoComentario String?
+  fornecedor      Fornecedor?  @relation(fields: [fornecedorId], references: [id])
   itens           CompraItem[]
   movimentosInsumo MovimentoInsumo[]
 }
@@ -315,4 +331,16 @@ model MovimentoInsumo {
   @@index([insumoId])
   @@index([compraId])
   @@index([producaoId])
+}
+
+// Fornecedores de insumos e embalagens (nota média vem das compras avaliadas).
+model Fornecedor {
+  id         Int      @id @default(autoincrement())
+  nome       String
+  contato    String?
+  observacao String?
+  ativo      Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  insumos    Insumo[]
+  compras    Compra[]
 }
