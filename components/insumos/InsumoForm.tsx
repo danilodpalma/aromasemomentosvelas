@@ -49,8 +49,10 @@ type Parameter = {
 };
 
 type Props = {
-  formMode: "create" | "edit" | "idle";
-  editingId: number | null;
+  /** id do <form> (o botão Salvar da janela o envia). */
+  formId: string;
+  /** true na edição (mostra o status Ativo/Inativo). */
+  editando: boolean;
   form: InsumoFormState;
   setForm: React.Dispatch<React.SetStateAction<InsumoFormState>>;
   unitOptions: Parameter[];
@@ -59,13 +61,12 @@ type Props = {
   produtosOpcoes: OpcaoProduto[];
   nameInputRef: RefObject<HTMLInputElement>;
   onSubmit: (event: React.FormEvent) => void;
-  onStartNew: () => void;
-  onCancel: () => void;
 };
 
+/** Campos do insumo; fica dentro da JanelaCadastro (Cancelar/Salvar no rodapé dela). */
 export default function InsumoForm({
-  formMode,
-  editingId,
+  formId,
+  editando,
   form,
   setForm,
   unitOptions,
@@ -74,53 +75,14 @@ export default function InsumoForm({
   produtosOpcoes,
   nameInputRef,
   onSubmit,
-  onStartNew,
-  onCancel,
 }: Props) {
   return (
-    <div
-      style={{
-        background: `linear-gradient(135deg, ${COLORS.cardGradientFrom} 0%, ${COLORS.cardGradientTo} 100%)`,
-        padding: 18,
-        borderRadius: 14,
-        boxShadow: COLORS.cardShadow,
-        border: COLORS.cardBorder,
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: 12,
-        }}
-      >
-        <h3 style={{ margin: 0, color: COLORS.primaryDark }}>
-          {editingId ? "Editar insumo" : "Novo insumo"}
-        </h3>
-        <button
-          type="button"
-          onClick={onStartNew}
-          style={{
-            padding: "8px 16px",
-            background: COLORS.newButtonGradient,
-            color: "white",
-            border: "none",
-            borderRadius: 999,
-            cursor: "pointer",
-            fontWeight: 600,
-          }}
-        >
-          + Novo
-        </button>
-      </div>
-      <form onSubmit={onSubmit}>
+      <form id={formId} onSubmit={onSubmit}>
         <label style={{ display: "block", marginBottom: 12 }}>
           Nome do Insumo
           <input
             ref={nameInputRef}
             required
-            disabled={formMode === "idle"}
             value={form.name}
             onChange={(e) => setForm({ ...form, name: e.target.value })}
             style={{
@@ -145,7 +107,6 @@ export default function InsumoForm({
         >
           <input
             type="checkbox"
-            disabled={formMode === "idle"}
             checked={Boolean(form.isBase)}
             onChange={(e) => setForm({ ...form, isBase: e.target.checked })}
           />
@@ -155,7 +116,6 @@ export default function InsumoForm({
         <label style={{ display: "block", marginBottom: 12 }}>
           Unidade
           <select
-            disabled={formMode === "idle"}
             value={form.unit}
             onChange={(e) => setForm({ ...form, unit: e.target.value })}
             style={{
@@ -215,13 +175,11 @@ export default function InsumoForm({
                         ? COLORS.primarySoftAlt
                         : "transparent",
                       borderRadius: 6,
-                      cursor: formMode === "idle" ? "not-allowed" : "pointer",
-                      color: formMode === "idle" ? "#8a8a8a" : "inherit",
+                      cursor: "pointer",
                     }}
                   >
                     <input
                       type="checkbox"
-                      disabled={formMode === "idle"}
                       checked={checked}
                       onChange={() => {
                         const value = option.name;
@@ -250,7 +208,6 @@ export default function InsumoForm({
           <input
             type="text"
             required
-            disabled={formMode === "idle"}
             value={form.purchaseCost}
             onChange={(e) =>
               setForm({
@@ -283,7 +240,6 @@ export default function InsumoForm({
           <input
             type="number"
             required
-            disabled={formMode === "idle"}
             value={form.purchasedQuantity}
             onChange={(e) =>
               setForm({ ...form, purchasedQuantity: e.target.value })
@@ -303,7 +259,6 @@ export default function InsumoForm({
         <label style={{ display: "block", marginBottom: 12 }}>
           Descrição
           <input
-            disabled={formMode === "idle"}
             value={form.description}
             onChange={(e) => setForm({ ...form, description: e.target.value })}
             style={{
@@ -319,7 +274,6 @@ export default function InsumoForm({
           />
         </label>
         <fieldset
-          disabled={formMode === "idle"}
           style={{ border: "none", padding: 0, margin: "4px 0 12px", minWidth: 0 }}
         >
           <div
@@ -439,7 +393,7 @@ export default function InsumoForm({
             />
           )}
         </fieldset>
-        {formMode === "edit" && (
+        {editando && (
           <label style={{ display: "block", marginBottom: 12 }}>
             Status do insumo
             <div
@@ -484,46 +438,7 @@ export default function InsumoForm({
             </div>
           </label>
         )}
-        <div style={{ display: "flex", gap: 12, marginTop: 12 }}>
-          <button
-            type="submit"
-            disabled={formMode === "idle"}
-            style={{
-              padding: "10px 16px",
-              background:
-                formMode === "idle"
-                  ? COLORS.gray
-                  : "linear-gradient(135deg, #a76f4b 0%, #8c5331 100%)",
-              color: "white",
-              border: "none",
-              borderRadius: 999,
-              cursor: formMode === "idle" ? "not-allowed" : "pointer",
-              fontWeight: 600,
-            }}
-          >
-            {editingId ? "Atualizar insumo" : "Salvar insumo"}
-          </button>
-          {(formMode === "create" || formMode === "edit") && (
-            <button
-              type="button"
-              onClick={onCancel}
-              style={{
-                padding: "10px 16px",
-                background: COLORS.cancelButtonBackground,
-                color: "white",
-                border: "none",
-                borderRadius: 6,
-                cursor: "pointer",
-                fontWeight: 600,
-                height: 40,
-              }}
-            >
-              Cancelar
-            </button>
-          )}
-        </div>
       </form>
-    </div>
   );
 }
 

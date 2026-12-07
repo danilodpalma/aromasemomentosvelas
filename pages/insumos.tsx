@@ -11,6 +11,8 @@ import InsumoForm, {
 import { converterQuantidade, sugerirControle, type CategoriaInsumo, type ControleInsumo } from "../lib/estoqueInsumos";
 import InsumoTable from "../components/insumos/InsumoTable";
 import { useExclusao } from "../components/ConfirmarExclusao";
+import JanelaCadastro, { ErroNaJanela } from "../components/JanelaCadastro";
+import { erroDaResposta, useCadastroEmJanela } from "../components/useCadastroEmJanela";
 
 type Insumo = {
   id: number;
@@ -38,6 +40,18 @@ type Parameter = {
   name: string;
   category: string;
 };
+
+const formularioVazio = (): InsumoFormState => ({
+  name: "",
+  unit: "",
+  productTypes: [],
+  purchaseCost: "",
+  purchasedQuantity: "",
+  description: "",
+  active: true,
+  isBase: false,
+  ...CAMPOS_ESTOQUE_VAZIOS,
+});
 
 export default function Insumos() {
   const { canEdit, canDelete } = useAuth();
@@ -67,37 +81,9 @@ export default function Insumos() {
       })
       .catch((error) => console.error("Falha ao carregar produtos:", error));
   }, []);
-  const [formMode, setFormMode] = useState<"create" | "edit" | "idle">("idle");
-  const [form, setForm] = useState<InsumoFormState>({
-    name: "",
-    unit: "",
-    productTypes: [] as string[],
-    purchaseCost: "",
-    purchasedQuantity: "",
-    description: "",
-    active: true,
-    isBase: false,
-    ...CAMPOS_ESTOQUE_VAZIOS,
-  });
-
-  // ← Coloque este useEffect logo abaixo do useState
-  useEffect(() => {
-    if (formMode === "create") {
-      setForm({
-        name: "",
-        unit: "",
-        productTypes: [],
-        purchaseCost: "",
-        purchasedQuantity: "",
-        description: "",
-        active: true,
-        isBase: false,
-        ...CAMPOS_ESTOQUE_VAZIOS,
-      });
-    }
-  }, [formMode]);
-
-  const [editingId, setEditingId] = useState<number | null>(null);
+  const cadastro = useCadastroEmJanela<InsumoFormState>(formularioVazio);
+  const { form, setForm, editandoId: editingId } = cadastro;
+  const criando = cadastro.aberto && editingId === null;
 
   // Fornecedores para o "fornecedor principal" do insumo.
   useEffect(() => {
@@ -111,17 +97,15 @@ export default function Insumos() {
 
   // Insumo novo: sugere controle/categoria pelo nome até o usuário escolher.
   useEffect(() => {
-    if (formMode !== "create" || form.controleManual || !form.name.trim()) return;
+    if (!criando || form.controleManual || !form.name.trim()) return;
     const sugestao = sugerirControle(form.name);
     if (sugestao.controle !== form.controle || sugestao.categoria !== form.categoria) {
       setForm((prev) => ({ ...prev, ...sugestao }));
     }
-  }, [formMode, form.name, form.controleManual, form.controle, form.categoria]);
+  }, [criando, form.name, form.controleManual, form.controle, form.categoria]);
   const [message, setMessage] = useState<string>("");
   const [searchTerm, setSearchTerm] = useState("");
   const [showActiveOnly, setShowActiveOnly] = useState(true);
-  const [isOpen, setIsOpen] = useState(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
 
   function normalizeInsumoName(value: string) {
     return value.trim().toLowerCase().replace(/\s+/g, " ");
@@ -151,14 +135,14 @@ export default function Insumos() {
     pedirExclusao({
       alvo: {
         titulo: "Excluir insumo",
-        descricao: `Insumo ${item.name}`,
+        descricao: `Insumo nº ${item.id} · ${item.name}`,
         aviso: "Insumo usado em modelos não pode ser excluído: desative-o.",
         botao: "Excluir insumo",
       },
       url: `/api/products?id=${id}`,
       aoExcluir: () => {
         setInsumos((prev) => prev.filter((i) => i.id !== id));
-        if (editingId === id) resetForm(true);
+        if (editingId === id) cadastro.fechar();
         setMessage("Insumo excluído com sucesso.");
       },
     });
@@ -219,67 +203,16 @@ export default function Insumos() {
   }, []);
 
   useEffect(() => {
-    if (formMode === "create" || formMode === "edit") {
-      requestAnimationFrame(() => {
-        nameInputRef.current?.focus();
-      });
-    }
-  }, [formMode, editingId]);
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (
-        dropdownRef.current &&
-        !dropdownRef.current.contains(event.target as Node)
-      ) {
-        setIsOpen(false);
-      }
-    };
-
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
-  function resetForm(shouldClearMessage = false) {
-    setEditingId(null);
-    setFormMode("idle");
-    setForm({
-      name: "",
-      unit: "",
-      productTypes: [],
-      purchaseCost: "",
-      purchasedQuantity: "",
-      description: "",
-      active: true,
-      isBase: false,
-      ...CAMPOS_ESTOQUE_VAZIOS,
-    });
-    if (shouldClearMessage) {
-      setMessage("");
-    }
-  }
+    if (cadastro.aberto) requestAnimationFrame(() => nameInputRef.current?.focus());
+  }, [cadastro.aberto, editingId]);
 
   function startNew() {
-    setEditingId(null);
-    setFormMode("create");
-    setForm({
-      name: "",
-      unit: "",
-      productTypes: [],
-      purchaseCost: "",
-      purchasedQuantity: "",
-      description: "",
-      active: true,
-      isBase: false,
-      ...CAMPOS_ESTOQUE_VAZIOS,
-    });
+    cadastro.abrirNovo();
     setMessage("");
   }
 
   function startEdit(item: Insumo) {
-    setEditingId(item.id);
-    setFormMode("edit");
-    setForm({
+    cadastro.abrirEdicao(item.id, {
       name: item.name,
       unit: item.unit ?? "",
       productTypes: item.productTypes ?? [],
@@ -302,38 +235,31 @@ export default function Insumos() {
         quantidade: String(p.quantidade).replace(".", ","),
       })),
     });
-    setMessage("Edição de insumo ativa. Faça as alterações e salve.");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setMessage("");
   }
 
-  async function handleSubmit(event: React.FormEvent) {
+  function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (formMode === "idle") return;
+    void cadastro.salvar(async () => {
+      // Já existe insumo com o mesmo nome?
+      const nomeNormalizado = normalizeInsumoName(form.name);
+      const existe = insumos.some(
+        (i) =>
+          normalizeInsumoName(i.name) === nomeNormalizado &&
+          (editingId ? i.id !== editingId : true),
+      );
+      if (existe) return "Já existe um insumo cadastrado com este nome.";
 
-    // Verificar se já existe insumo com o mesmo nome
-    const nomeNormalizado = normalizeInsumoName(form.name);
-    const existe = insumos.some(
-      (i) =>
-        normalizeInsumoName(i.name) === nomeNormalizado &&
-        (editingId ? i.id !== editingId : true),
-    );
+      const method = editingId ? "PATCH" : "POST";
+      const url = editingId ? `/api/products?id=${editingId}` : "/api/products";
+      const purchaseCostNumber = parseCurrencyInput(form.purchaseCost);
+      const purchasedQuantityNumber = Number(form.purchasedQuantity);
+      const computedUnitCost = getComputedUnitCost(
+        form.name,
+        purchaseCostNumber,
+        purchasedQuantityNumber,
+      );
 
-    if (existe) {
-      setMessage("Já existe um insumo cadastrado com este nome.");
-      return;
-    }
-
-    const method = editingId ? "PATCH" : "POST";
-    const url = editingId ? `/api/products?id=${editingId}` : "/api/products";
-    const purchaseCostNumber = parseCurrencyInput(form.purchaseCost);
-    const purchasedQuantityNumber = Number(form.purchasedQuantity);
-    const computedUnitCost = getComputedUnitCost(
-      form.name,
-      purchaseCostNumber,
-      purchasedQuantityNumber,
-    );
-
-    try {
       const response = await authFetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
@@ -370,37 +296,31 @@ export default function Insumos() {
         }),
       });
 
-      const raw = await response.text();
-      const parsed = raw ? JSON.parse(raw) : null;
-
-      if (response.ok) {
-        const saved = parsed;
-        if (editingId) {
-          setInsumos((prev) =>
-            prev.map((item) => (item.id === saved.id ? saved : item)),
-          );
-          resetForm();
-          setMessage("Insumo atualizado com sucesso.");
-        } else {
-          setInsumos((prev) => [saved, ...prev]);
-          resetForm();
-          setMessage("Insumo cadastrado com sucesso.");
-        }
-        requestAnimationFrame(() => {
-          window.scrollTo({ top: 0, behavior: "smooth" });
-        });
-      } else {
-        setMessage(parsed?.error || "Erro ao salvar insumo.");
-      }
-    } catch {
-      setMessage("Erro inesperado ao salvar insumo. Tente novamente.");
-    }
+      if (!response.ok) return erroDaResposta(response, "Erro ao salvar insumo.");
+      const saved = await response.json();
+      setInsumos((prev) =>
+        editingId ? prev.map((item) => (item.id === saved.id ? saved : item)) : [saved, ...prev],
+      );
+      setMessage(editingId ? "Insumo atualizado com sucesso." : "Insumo cadastrado com sucesso.");
+      return null;
+    });
   }
 
   return (
     <div>
       {janelaExclusao}
-      <h2>Insumos</h2>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <h2>Insumos</h2>
+        {canEdit && (
+          <button
+            type="button"
+            onClick={startNew}
+            style={{ padding: "10px 18px", background: COLORS.newButtonGradient, color: "white", border: "none", borderRadius: 999, cursor: "pointer", fontWeight: 700 }}
+          >
+            + Novo insumo
+          </button>
+        )}
+      </div>
       <p>Cadastre seus insumos como na planilha.</p>
 
       {message && (
@@ -424,21 +344,29 @@ export default function Insumos() {
           marginTop: 20,
         }}
       >
-        {canEdit && (
-          <InsumoForm
-            formMode={formMode}
-            editingId={editingId}
-            form={form}
-            setForm={setForm}
-            fornecedores={fornecedores.filter((f) => f.ativo || String(f.id) === form.fornecedorId)}
-            produtosOpcoes={produtosOpcoes}
-            unitOptions={unitOptions}
-            productTypeOptions={productTypeOptions}
-            nameInputRef={nameInputRef}
-            onSubmit={handleSubmit}
-            onStartNew={startNew}
-            onCancel={() => resetForm(true)}
-          />
+        {cadastro.aberto && (
+          <JanelaCadastro
+            titulo={editingId ? `Editar insumo nº ${editingId}` : "Novo insumo"}
+            formId="form-insumo"
+            salvando={cadastro.salvando}
+            alterado={cadastro.alterado}
+            onFechar={cadastro.fechar}
+            textoSalvar={editingId ? "Atualizar insumo" : "Salvar insumo"}
+          >
+            {cadastro.erro && <ErroNaJanela texto={cadastro.erro} />}
+            <InsumoForm
+              formId="form-insumo"
+              editando={editingId !== null}
+              form={form}
+              setForm={setForm}
+              fornecedores={fornecedores.filter((f) => f.ativo || String(f.id) === form.fornecedorId)}
+              produtosOpcoes={produtosOpcoes}
+              unitOptions={unitOptions}
+              productTypeOptions={productTypeOptions}
+              nameInputRef={nameInputRef}
+              onSubmit={handleSubmit}
+            />
+          </JanelaCadastro>
         )}
 
         <InsumoTable

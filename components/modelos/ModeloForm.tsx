@@ -56,8 +56,10 @@ export type ModeloFormState = {
 };
 
 type Props = {
-  formMode: "create" | "edit" | "idle";
-  editingId: number | null;
+  /** id do <form> (o botão Salvar da janela o envia). */
+  formId: string;
+  /** true na edição (mostra o status Ativo/Inativo). */
+  editando: boolean;
   form: ModeloFormState;
   setForm: React.Dispatch<React.SetStateAction<ModeloFormState>>;
   productTypes: Parameter[];
@@ -75,16 +77,15 @@ type Props = {
   butters: Insumo[];
   nomeInputRef: RefObject<HTMLInputElement>;
   handleSubmit: (event: React.FormEvent) => void;
-  startNew: () => void;
-  resetForm: (shouldClearMessage?: boolean) => void;
   handleProductTypeChange: (value: string) => void;
   /** Embalagens vinculadas a este modelo (no cadastro do insumo), só leitura. */
   embalagensVinculadas?: { nome: string; quantidade: number; custo: number }[];
 };
 
+/** Campos do modelo; fica dentro da JanelaCadastro (Cancelar/Salvar no rodapé dela). */
 export default function ModeloForm({
-  formMode,
-  editingId,
+  formId,
+  editando,
   form,
   setForm,
   productTypes,
@@ -102,8 +103,6 @@ export default function ModeloForm({
   butters,
   nomeInputRef,
   handleSubmit,
-  startNew,
-  resetForm,
   handleProductTypeChange,
   embalagensVinculadas = [],
 }: Props) {
@@ -126,61 +125,13 @@ export default function ModeloForm({
 
   // Função auxiliar com suporte a letras maiúsculas/minúsculas para validar a liberação dos campos
   const isFieldEnabled = (allowedTypes: string[]) => {
-    if (formMode === "idle" || !form.tipoProduto) return false;
+    if (!form.tipoProduto) return false;
     const tipoAtual = form.tipoProduto.toLowerCase();
     return allowedTypes.map((t) => t.toLowerCase()).includes(tipoAtual);
   };
 
   return (
-    <div
-      style={{
-        background: `linear-gradient(135deg, ${COLORS.cardGradientFrom} 0%, ${COLORS.cardGradientTo} 100%)`,
-        padding: 22,
-        borderRadius: 16,
-        boxShadow: COLORS.cardShadowLarge,
-        border: COLORS.cardBorder,
-        minWidth: 0,
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: 12,
-        }}
-      >
-        <div>
-          <h3 style={{ margin: 0, color: COLORS.primaryDark }}>
-            {editingId ? "Editar modelo" : "Novo modelo"}
-          </h3>
-          <p
-            style={{
-              margin: "4px 0 0",
-              color: COLORS.primaryDarkAlt,
-              fontSize: 13,
-            }}
-          >
-            Organize a receita, os itens e os custos em uma única tela.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={startNew}
-          style={{
-            padding: "8px 16px",
-            background: COLORS.newButtonGradient,
-            color: "white",
-            border: "none",
-            borderRadius: 999,
-            cursor: "pointer",
-            fontWeight: 600,
-          }}
-        >
-          + Novo
-        </button>
-      </div>
-      <form onSubmit={handleSubmit}>
+      <form id={formId} onSubmit={handleSubmit}>
         <div style={sectionCardStyle}>
           <div
             style={{
@@ -195,7 +146,6 @@ export default function ModeloForm({
                 ref={nomeInputRef}
                 required
                 placeholder="Ex.: Vala Eir, Sabonete Aconchego..."
-                disabled={formMode === "idle"}
                 value={form.nome}
                 onChange={(e) => setForm({ ...form, nome: e.target.value })}
                 style={{
@@ -213,7 +163,6 @@ export default function ModeloForm({
             <label style={fieldLabelStyle}>
               Tipo de Produto
               <select
-                disabled={formMode === "idle"}
                 value={form.tipoProduto}
                 onChange={(e) => handleProductTypeChange(e.target.value)}
                 style={{
@@ -256,7 +205,6 @@ export default function ModeloForm({
             <label style={fieldLabelStyle}>
               Base
               <select
-                disabled={formMode === "idle"}
                 value={form.baseNome}
                 onChange={(e) => setForm({ ...form, baseNome: e.target.value })}
                 style={{
@@ -281,7 +229,6 @@ export default function ModeloForm({
             <label style={fieldLabelStyle}>
               Base Secundária (opcional)
               <select
-                disabled={formMode === "idle"}
                 value={form.base2Nome}
                 onChange={(e) =>
                   setForm({ ...form, base2Nome: e.target.value })
@@ -964,7 +911,7 @@ export default function ModeloForm({
             />
           </label>
         </div>
-        {formMode === "edit" && (
+        {editando && (
           <label style={{ display: "block", marginTop: 16 }}>
             Status do modelo
             <div
@@ -1009,55 +956,6 @@ export default function ModeloForm({
             </div>
           </label>
         )}
-        <div
-          style={{
-            display: "flex",
-            gap: 12,
-            marginTop: 20,
-            flexWrap: "wrap",
-          }}
-        >
-          <button
-            type="submit"
-            disabled={formMode === "idle" || !form.tipoProduto}
-            style={{
-              padding: "10px 16px",
-              background:
-                formMode === "idle" || !form.tipoProduto
-                  ? COLORS.gray
-                  : "linear-gradient(135deg, #a76f4b 0%, #8c5331 100%)",
-              color: "white",
-              border: "none",
-              borderRadius: 999,
-              cursor:
-                formMode === "idle" || !form.tipoProduto
-                  ? "not-allowed"
-                  : "pointer",
-              fontWeight: 600,
-            }}
-          >
-            {editingId ? "Atualizar modelo" : "Salvar modelo"}
-          </button>
-          {(formMode === "create" || formMode === "edit") && (
-            <button
-              type="button"
-              onClick={() => resetForm(true)}
-              style={{
-                padding: "10px 16px",
-                background: COLORS.cancelButtonBackground,
-                color: "white",
-                border: "none",
-                borderRadius: 6,
-                fontWeight: 600,
-                cursor: "pointer",
-                height: 40,
-              }}
-            >
-              Cancelar
-            </button>
-          )}
-        </div>
       </form>
-    </div>
   );
 }
