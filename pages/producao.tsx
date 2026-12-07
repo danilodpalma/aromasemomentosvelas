@@ -11,6 +11,8 @@ import { consumoInsumos, type ModeloCusto } from "../lib/custos";
 import { consumoDaProducao, encomendasForaDaFila, formatarQuantidade, situacaoDoSaldo } from "../lib/estoque";
 import { todayDay } from "../lib/relatorios";
 import { useExclusao } from "../components/ConfirmarExclusao";
+import JanelaCadastro, { ErroNaJanela } from "../components/JanelaCadastro";
+import { erroDaResposta, useCadastroEmJanela } from "../components/useCadastroEmJanela";
 
 type Modelo = ModeloCusto & { id: number; nome: string; ativo: boolean };
 
@@ -49,14 +51,6 @@ const cardStyle: React.CSSProperties = {
   boxShadow: COLORS.cardShadowLarge,
   border: COLORS.cardBorder,
   minWidth: 0,
-};
-
-const sectionCardStyle: React.CSSProperties = {
-  padding: 14,
-  borderRadius: 12,
-  border: "1px solid rgba(166, 116, 71, 0.24)",
-  background: "rgba(255, 255, 255, 0.58)",
-  boxShadow: "0 8px 24px rgba(120, 70, 31, 0.08)",
 };
 
 const fieldLabelStyle: React.CSSProperties = { display: "block", fontWeight: 600, color: COLORS.primaryDark, fontSize: 13 };
@@ -114,13 +108,13 @@ export default function ProducaoPage() {
   const [modelosEstoque, setModelosEstoque] = useState<
     Array<{ id: number; nome: string; saldo: number; podeProduzir: number | null; limitante: string | null }>
   >([]);
-  const [form, setForm] = useState<FormState>(novoFormulario);
+  const cadastro = useCadastroEmJanela<FormState>(novoFormulario);
+  const { form, setForm } = cadastro;
   const [filtro, setFiltro] = useState<Filtro>("em_producao");
   const [busca, setBusca] = useState("");
   // Produção sendo concluída: id → data em que ficou pronta.
   const [concluindo, setConcluindo] = useState<Record<number, string>>({});
   const [abertos, setAbertos] = useState<Set<number>>(new Set());
-  const [salvando, setSalvando] = useState(false);
   const [mensagem, setMensagem] = useState<{ texto: string; erro: boolean } | null>(null);
 
   async function carregar() {
@@ -168,7 +162,12 @@ export default function ProducaoPage() {
     const termo = busca.trim().toLowerCase();
     return producoes
       .filter((p) => filtro === "todas" || p.status === filtro)
-      .filter((p) => !termo || p.modelo.nome.toLowerCase().includes(termo))
+      .filter(
+        (p) =>
+          !termo ||
+          p.modelo.nome.toLowerCase().includes(termo) ||
+          (/^#?\d+$/.test(termo) && String(p.id) === termo.replace("#", "")),
+      )
       .sort((a, b) => {
         // Em produção primeiro (mais antiga no topo); concluídas da mais recente.
         if (a.status !== b.status) return a.status === "em_producao" ? -1 : 1;
@@ -183,10 +182,14 @@ export default function ProducaoPage() {
     todas: producoes.length,
   };
 
-  async function salvar(event: FormEvent) {
+  function novo() {
+    cadastro.abrirNovo();
+    setMensagem(null);
+  }
+
+  function salvar(event: FormEvent) {
     event.preventDefault();
-    setSalvando(true);
-    try {
+    void cadastro.salvar(async () => {
       const res = await authFetch("/api/producao", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -197,17 +200,16 @@ export default function ProducaoPage() {
           observacao: form.observacao,
         }),
       });
-      if (!res.ok) {
-        setMensagem({ texto: await lerErro(res, "Não foi possível lançar a produção."), erro: true });
-        return;
-      }
-      setMensagem({ texto: `${quantidade} × ${modeloEscolhido?.nome} lançado(s) como em produção.`, erro: false });
-      setForm(novoFormulario());
+      if (!res.ok) return erroDaResposta(res, "Não foi possível lançar a produção.");
+      const criada = await res.json().catch(() => null);
+      setMensagem({
+        texto: `Produção${criada?.id ? ` nº ${criada.id}` : ""}: ${quantidade} × ${modeloEscolhido?.nome} lançado(s) como em produção.`,
+        erro: false,
+      });
       setFiltro("em_producao");
       await carregar();
-    } finally {
-      setSalvando(false);
-    }
+      return null;
+    });
   }
 
   async function concluir(producao: Producao) {
@@ -244,7 +246,7 @@ export default function ProducaoPage() {
     pedirExclusao({
       alvo: {
         titulo: "Excluir produção",
-        descricao: `${producao.quantidade} × ${producao.modelo.nome} · ${concluida ? "concluída" : "em produção"} · ${formatDia(producao.data)}`,
+        descricao: `Produção nº ${producao.id} · ${producao.quantidade} × ${producao.modelo.nome} · ${concluida ? "concluída" : "em produção"} · ${formatDia(producao.data)}`,
         aviso: concluida
           ? "Essas unidades saem do estoque de produtos prontos."
           : "Ainda não entrou no estoque: nada muda no estoque.",
@@ -270,7 +272,18 @@ export default function ProducaoPage() {
   return (
     <div>
       {janelaExclusao}
-      <h2>Produção</h2>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <h2>Produção</h2>
+        {canEdit && (
+          <button
+            type="button"
+            onClick={novo}
+            style={{ padding: "10px 18px", background: COLORS.newButtonGradient, color: "white", border: "none", borderRadius: 999, cursor: "pointer", fontWeight: 700 }}
+          >
+            + Lançar produção
+          </button>
+        )}
+      </div>
       <p>
         Lance a produção (lote para feira ou encomenda). Ela fica <strong>em produção</strong>; ao concluir, entra no
         estoque de produtos prontos e registra os insumos usados.
@@ -291,17 +304,19 @@ export default function ProducaoPage() {
       )}
 
       <div style={{ display: "grid", gap: 20, marginTop: 20 }}>
-        {canEdit && (
-          <form onSubmit={salvar} style={{ ...cardStyle, display: "grid", gap: 14 }}>
-            <div>
-              <h3 style={{ margin: 0, color: COLORS.primaryDark }}>Lançar produção</h3>
-              <p style={{ margin: "4px 0 0", color: COLORS.primaryDarkAlt, fontSize: 13 }}>
-                Escolha o modelo e quantas unidades vai produzir.
-              </p>
-            </div>
-
-            <div style={sectionCardStyle}>
-              <div style={{ display: "grid", gap: 12, gridTemplateColumns: "150px minmax(220px, 380px) 110px minmax(200px, 1fr)" }}>
+        {cadastro.aberto && (
+          <JanelaCadastro
+            titulo="Lançar produção"
+            subtitulo="Escolha o modelo e quantas unidades vai produzir."
+            formId="form-producao"
+            salvando={cadastro.salvando}
+            alterado={cadastro.alterado}
+            onFechar={cadastro.fechar}
+            textoSalvar="Lançar produção"
+          >
+            {cadastro.erro && <ErroNaJanela texto={cadastro.erro} />}
+            <form id="form-producao" onSubmit={salvar}>
+              <div style={{ display: "grid", gap: 12, gridTemplateColumns: "150px minmax(0, 1fr) 110px" }}>
                 <label style={fieldLabelStyle}>
                   Data
                   <DateInput
@@ -341,7 +356,7 @@ export default function ProducaoPage() {
                     style={fieldStyle}
                   />
                 </label>
-                <label style={fieldLabelStyle}>
+                <label style={{ ...fieldLabelStyle, gridColumn: "1 / -1" }}>
                   Observação
                   <input
                     value={form.observacao}
@@ -387,26 +402,8 @@ export default function ProducaoPage() {
                   {previaConsumo.map((c) => `${formatarQuantidade(c.quantidade, c.unidade)} de ${c.insumoNome}`).join(" · ")}
                 </p>
               )}
-            </div>
-
-            <div>
-              <button
-                type="submit"
-                disabled={salvando}
-                style={{
-                  padding: "10px 16px",
-                  background: salvando ? COLORS.gray : "linear-gradient(135deg, #a76f4b 0%, #8c5331 100%)",
-                  color: "white",
-                  border: "none",
-                  borderRadius: 999,
-                  cursor: salvando ? "not-allowed" : "pointer",
-                  fontWeight: 600,
-                }}
-              >
-                {salvando ? "Lançando…" : "Lançar produção"}
-              </button>
-            </div>
-          </form>
+            </form>
+          </JanelaCadastro>
         )}
 
         <div style={{ ...cardStyle, padding: 20, boxShadow: COLORS.cardShadow }}>
@@ -459,7 +456,7 @@ export default function ProducaoPage() {
 
           <input
             type="text"
-            placeholder="Buscar modelo..."
+            placeholder="Buscar modelo ou nº..."
             value={busca}
             onChange={(e) => setBusca(e.target.value)}
             style={{
@@ -485,6 +482,7 @@ export default function ProducaoPage() {
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11.5 }}>
                 <thead style={{ background: "rgba(255,255,255,0.35)" }}>
                   <tr>
+                    <th style={{ ...thStyle, width: 48 }} title="Número da produção">Nº</th>
                     <th style={thStyle}>Ações</th>
                     <th style={thStyle}>Status</th>
                     <th style={thStyle}>Lançada em</th>
@@ -499,6 +497,7 @@ export default function ProducaoPage() {
                   {lista.map((p, index) => (
                     <Fragment key={p.id}>
                       <tr style={{ background: index % 2 === 0 ? COLORS.tableRowEven : COLORS.tableRowOdd }}>
+                        <td style={{ ...tdStyle, fontWeight: 700, color: COLORS.grayTextAlt }}>{p.id}</td>
                         <td style={tdStyle}>
                           <div style={{ display: "flex", gap: 6, justifyContent: "center", alignItems: "center", flexWrap: "wrap" }}>
                             {p.status === "em_producao" && canEdit &&
@@ -565,7 +564,7 @@ export default function ProducaoPage() {
                       </tr>
                       {abertos.has(p.id) && (
                         <tr>
-                          <td colSpan={8} style={{ ...tdStyle, background: "rgb(252, 250, 246)" }}>
+                          <td colSpan={9} style={{ ...tdStyle, background: "rgb(252, 250, 246)" }}>
                             {p.consumos.length === 0
                               ? "O modelo não tem insumos cadastrados."
                               : p.consumos.map((c) => `${formatarQuantidade(c.quantidade, c.unidade)} de ${c.insumoNome}`).join(" · ")}
