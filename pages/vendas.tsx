@@ -13,6 +13,7 @@ import VendaForm, {
 import { explodirKit } from "../lib/kits";
 import VendaTable, { VendaFilters } from "../components/vendas/VendaTable";
 import { useExclusao } from "../components/ConfirmarExclusao";
+import JanelaCadastro from "../components/JanelaCadastro";
 
 const diaBr = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
 const reaisBr = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -83,6 +84,13 @@ export default function Vendas() {
   const [kits, setKits] = useState<KitOpcao[]>([]);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [formMode, setFormMode] = useState<"idle" | "new" | "edit">("idle");
+  // Salvar travado enquanto o servidor responde (evita venda duplicada no clique repetido).
+  const [salvando, setSalvando] = useState(false);
+  const salvandoRef = useRef(false);
+  // Formulário como estava ao abrir a janela (para perguntar antes de descartar).
+  const [formInicial, setFormInicial] = useState("");
+  // Erro mostrado dentro da janela (a mensagem da página fica atrás dela).
+  const [erroJanela, setErroJanela] = useState("");
   const [filters, setFilters] = useState<VendaFilters>({
     dataInicio: "",
     dataFim: "",
@@ -111,8 +119,14 @@ export default function Vendas() {
   const [saleStatuses, setSaleStatuses] = useState<Parameter[]>([]);
   const dataVendaInputRef = useRef<HTMLInputElement>(null);
   const vendasLista = Array.isArray(vendas) ? vendas : [];
+  const formModeRef = useRef(formMode);
+  formModeRef.current = formMode;
 
   function showMessage(text: string, kind: MessageKind = "success") {
+    if (kind === "error" && formModeRef.current !== "idle") {
+      setErroJanela(text);
+      return;
+    }
     setMessage(text);
     setMessageKind(kind);
   }
@@ -214,10 +228,8 @@ export default function Vendas() {
     }
   }, [formMode, editingId]);
 
-  function resetForm() {
-    setEditingId(null);
-    setFormMode("idle");
-    setForm({
+  function formularioVazio(): VendaFormState {
+    return {
       dataVenda: "",
       cliente: "",
       formaPagamento: "",
@@ -227,30 +239,26 @@ export default function Vendas() {
       observacaoDesconto: "",
       frete: "0.00",
       obsCliente: "",
-      itens: [
-        { modeloVela: "", quantidade: "", precoUnitario: "", observacao: "" },
-      ],
-    });
-    setMessage("");
+      itens: [{ modeloVela: "", quantidade: "", precoUnitario: "", observacao: "" }],
+    };
+  }
+
+  /** Fecha a janela. limparMensagem=false mantém o aviso de "salvo" na página. */
+  function resetForm(limparMensagem = true) {
+    setEditingId(null);
+    setFormMode("idle");
+    setForm(formularioVazio());
+    setErroJanela("");
+    if (limparMensagem) setMessage("");
   }
 
   function startNew() {
+    const vazio = formularioVazio();
     setEditingId(null);
     setFormMode("new");
-    setForm({
-      dataVenda: "",
-      cliente: "",
-      formaPagamento: "",
-      status: "",
-      observacao: "",
-      desconto: "0.00",
-      observacaoDesconto: "",
-      frete: "0.00",
-      obsCliente: "",
-      itens: [
-        { modeloVela: "", quantidade: "", precoUnitario: "", observacao: "" },
-      ],
-    });
+    setForm(vazio);
+    setFormInicial(JSON.stringify(vazio));
+    setErroJanela("");
     setMessage("");
   }
 
@@ -275,7 +283,7 @@ export default function Vendas() {
             },
           ];
 
-    setForm({
+    const preenchido: VendaFormState = {
       dataVenda: venda.dataVenda.split("T")[0],
       cliente: venda.cliente,
       formaPagamento: venda.formaPagamento,
@@ -286,9 +294,11 @@ export default function Vendas() {
       frete: formatCurrencyInput(venda.frete ?? 0, 2),
       obsCliente: venda.obsCliente ?? "",
       itens: itemRows,
-    });
-    showMessage("Edição de venda ativa. Faça as alterações e salve.", "info");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    };
+    setForm(preenchido);
+    setFormInicial(JSON.stringify(preenchido));
+    setErroJanela("");
+    setMessage("");
   }
 
   function editVenda(id: number) {
@@ -302,7 +312,7 @@ export default function Vendas() {
     pedirExclusao({
       alvo: {
         titulo: "Excluir venda",
-        descricao: `Venda de ${venda.cliente} · ${diaBr(venda.dataVenda)} · ${reaisBr(venda.total)}`,
+        descricao: `Venda nº ${venda.id} · ${venda.cliente} · ${diaBr(venda.dataVenda)} · ${reaisBr(venda.total)}`,
         detalhe: (venda.itens && venda.itens.length > 0
           ? venda.itens
           : [{ quantidade: venda.quantidade, modeloVela: venda.modeloVela }]
@@ -322,7 +332,11 @@ export default function Vendas() {
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (formMode === "idle") return;
+    if (formMode === "idle" || salvandoRef.current) return;
+    salvandoRef.current = true;
+    setSalvando(true);
+    setErroJanela("");
+    try {
 
     const itemRows = form.itens.filter(
       (item) => (item.modeloVela || item.kitId) && Number(item.quantidade || 0) > 0,
@@ -420,6 +434,11 @@ export default function Vendas() {
 
     if (response.ok) {
       const saved = await response.json();
+      if (saved?.duplicadaEvitada) {
+        resetForm(false);
+        showMessage("Essa venda já tinha sido registrada há instantes — não foi duplicada.", "info");
+        return;
+      }
       if (editingId) {
         setVendas((prev) =>
           Array.isArray(prev)
@@ -431,7 +450,7 @@ export default function Vendas() {
       }
       // A venda pode ter cadastrado uma cliente nova.
       void loadClientes();
-      resetForm();
+      resetForm(false);
       showMessage(
         editingId
           ? "Venda atualizada com sucesso."
@@ -441,8 +460,14 @@ export default function Vendas() {
         window.scrollTo({ top: 0, behavior: "smooth" });
       });
     } else {
-      const error = await response.json();
+      const error = await response.json().catch(() => ({}));
       showMessage(error.error || "Erro ao salvar venda.", "error");
+    }
+    } catch {
+      showMessage("Não foi possível salvar: verifique a conexão e tente de novo.", "error");
+    } finally {
+      salvandoRef.current = false;
+      setSalvando(false);
     }
   }
 
@@ -458,7 +483,9 @@ export default function Vendas() {
       if (fim && vendaDate > fim) return false;
       if (
         filters.cliente &&
-        !venda.cliente.toLowerCase().includes(filters.cliente.toLowerCase())
+        !venda.cliente.toLowerCase().includes(filters.cliente.toLowerCase()) &&
+        // "245" ou "#245" busca pelo número da venda.
+        !(/^#?\d+$/.test(filters.cliente.trim()) && String(venda.id) === filters.cliente.trim().replace("#", ""))
       )
         return false;
       if (filters.modeloVela) {
@@ -493,6 +520,24 @@ export default function Vendas() {
           <h2>Vendas</h2>
           <p>Registre vendas de velas. O resumo financeiro fica no Dashboard.</p>
         </div>
+        {canEdit && (
+          <button
+            type="button"
+            onClick={startNew}
+            style={{
+              padding: "10px 18px",
+              background: COLORS.newButtonGradient,
+              color: "white",
+              border: "none",
+              borderRadius: 999,
+              cursor: "pointer",
+              fontWeight: 700,
+              whiteSpace: "nowrap",
+            }}
+          >
+            + Nova venda
+          </button>
+        )}
       </div>
       {message && (
         <div
@@ -519,23 +564,52 @@ export default function Vendas() {
           marginTop: 24,
         }}
       >
-        {canEdit ? (
-          <VendaForm
-            formMode={formMode}
-            editingId={editingId}
-            form={form}
-            setForm={setForm}
-            modelos={modelos}
-            clientes={clientes}
-            kits={kits}
-            paymentMethods={paymentMethods}
-            saleStatuses={saleStatuses}
-            dataVendaInputRef={dataVendaInputRef}
-            onSubmit={handleSubmit}
-            onStartNew={startNew}
-            onCancel={resetForm}
-          />
-        ) : (
+        {canEdit && formMode !== "idle" && (
+          <JanelaCadastro
+            titulo={formMode === "edit" ? `Editar venda nº ${editingId}` : "Nova venda"}
+            formId="form-venda"
+            salvando={salvando}
+            alterado={JSON.stringify(form) !== formInicial}
+            onFechar={() => resetForm()}
+            textoSalvar={formMode === "edit" ? "Atualizar venda" : "Registrar venda"}
+            largura="larga"
+          >
+            {erroJanela && (
+              <div
+                role="alert"
+                style={{
+                  marginBottom: 12,
+                  padding: 12,
+                  borderRadius: 8,
+                  background: "#fef2f2",
+                  border: "1px solid #fecaca",
+                  color: "#b91c1c",
+                  fontWeight: 600,
+                }}
+              >
+                {erroJanela}
+              </div>
+            )}
+            <VendaForm
+              emJanela
+              formId="form-venda"
+              formMode={formMode}
+              editingId={editingId}
+              form={form}
+              setForm={setForm}
+              modelos={modelos}
+              clientes={clientes}
+              kits={kits}
+              paymentMethods={paymentMethods}
+              saleStatuses={saleStatuses}
+              dataVendaInputRef={dataVendaInputRef}
+              onSubmit={handleSubmit}
+              onStartNew={startNew}
+              onCancel={() => resetForm()}
+            />
+          </JanelaCadastro>
+        )}
+        {!canEdit && (
           <div
             style={{
               display: "flex",

@@ -171,9 +171,10 @@ export default function VendaTable({
             />
           </label>
           <label style={{ display: "block" }}>
-            Cliente
+            Cliente ou nº
             <input
               value={filters.cliente}
+              placeholder="Nome ou nº da venda"
               onChange={(e) =>
                 setFilters({ ...filters, cliente: e.target.value })
               }
@@ -290,6 +291,7 @@ export default function VendaTable({
         >
           <thead style={{ background: "rgba(255,255,255,0.35)" }}>
             <tr>
+              <th style={{ ...thStyle, width: 52 }} title="Número da venda">Nº</th>
               <th style={{ ...thStyle, width: 78 }}>Data</th>
               <th style={thStyle}>Cliente</th>
               <th style={thStyle}>Produto</th>
@@ -343,6 +345,12 @@ export default function VendaTable({
                   >
                     {isFirst && (
                       <>
+                        <td
+                          rowSpan={rowSpan}
+                          style={{ ...tdStyle, width: 52, fontWeight: 700, color: COLORS.grayTextAlt, whiteSpace: "nowrap" }}
+                        >
+                          {venda.id}
+                        </td>
                         <td rowSpan={rowSpan} style={{ ...tdStyle, width: 78 }}>
                           {formatDateOnly(venda.dataVenda)}
                         </td>
