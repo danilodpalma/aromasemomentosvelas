@@ -5,6 +5,7 @@ import { requireDataAccess } from "../../lib/auth";
 import { calcularCustoModelo } from "../../lib/custos";
 import { chaveNome } from "../../lib/clientes";
 import { resolverClienteDaVenda } from "../../lib/clientesDb";
+import { assinaturaVenda, JANELA_VENDA_REPETIDA_MS } from "../../lib/vendas";
 import { removerEstoqueDaVenda, sincronizarEstoqueDaVenda } from "../../lib/estoqueDb";
 import { removerEmbalagensDaVenda, sincronizarEmbalagensDaVenda } from "../../lib/estoqueInsumosDb";
 import { exigirMotivo, registrarExclusao } from "../../lib/exclusoesDb";
@@ -116,6 +117,27 @@ export default withApiErrorHandling(async function handler(
       clienteId: req.body.clienteId,
       nome: cliente,
     });
+
+    // Envio repetido (clique duplo enquanto o servidor responde): se uma venda
+    // idêntica foi gravada há instantes, devolve ela em vez de duplicar.
+    const assinatura = assinaturaVenda({
+      cliente: clienteCadastro.nome,
+      dataVenda: new Date(dataVenda || new Date()),
+      formaPagamento,
+      total,
+      itens: normalizedItems,
+    });
+    const recentes = await prisma.venda.findMany({
+      where: {
+        clienteId: clienteCadastro.id,
+        createdAt: { gte: new Date(Date.now() - JANELA_VENDA_REPETIDA_MS) },
+      },
+      include: { itens: true },
+    });
+    const repetida = recentes.find((v) => assinaturaVenda(v) === assinatura);
+    if (repetida) {
+      return res.status(200).json({ ...repetida, duplicadaEvitada: true });
+    }
 
     const venda = await prisma.venda.create({
       data: {
@@ -315,7 +337,7 @@ export default withApiErrorHandling(async function handler(
       await registrarExclusao(transaction, req, {
         entidade: "venda",
         registroId: id,
-        descricao: `Venda de ${existing.cliente} · ${dia(existing.dataVenda)} · ${reais(existing.total)} · ${(
+        descricao: `Venda nº ${id} · ${existing.cliente} · ${dia(existing.dataVenda)} · ${reais(existing.total)} · ${(
           existing.itens.length ? existing.itens : [{ quantidade: existing.quantidade, modeloVela: existing.modeloVela }]
         )
           .map((item) => `${item.quantidade}x ${item.modeloVela}`)
