@@ -6,6 +6,8 @@ import { COLORS } from "../styles/theme";
 import ModeloForm, { ModeloFormState } from "../components/modelos/ModeloForm";
 import ModeloTable from "../components/modelos/ModeloTable";
 import { useExclusao } from "../components/ConfirmarExclusao";
+import JanelaCadastro, { ErroNaJanela } from "../components/JanelaCadastro";
+import { erroDaResposta, useCadastroEmJanela } from "../components/useCadastroEmJanela";
 
 type Insumo = {
   id: number;
@@ -59,16 +61,7 @@ type Modelo = {
   margemLucro: number;
 };
 
-export default function Modelos() {
-  const { canEdit, canDelete } = useAuth();
-  const { pedirExclusao, janelaExclusao } = useExclusao(authFetch);
-  const nomeInputRef = useRef<HTMLInputElement>(null);
-  const [modelos, setModelos] = useState<Modelo[]>([]);
-  const [insumos, setInsumos] = useState<Insumo[]>([]);
-  const [productTypes, setProductTypes] = useState<Parameter[]>([]);
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [formMode, setFormMode] = useState<"idle" | "create" | "edit">("idle");
-  const [form, setForm] = useState({
+const formularioVazio = (): ModeloFormState => ({
     nome: "",
     ativo: true,
     tipoProduto: "",
@@ -100,7 +93,17 @@ export default function Modelos() {
     embalagem: "",
     maoDeObra: "",
     margemLucro: "",
-  });
+});
+
+export default function Modelos() {
+  const { canEdit, canDelete } = useAuth();
+  const { pedirExclusao, janelaExclusao } = useExclusao(authFetch);
+  const nomeInputRef = useRef<HTMLInputElement>(null);
+  const [modelos, setModelos] = useState<Modelo[]>([]);
+  const [insumos, setInsumos] = useState<Insumo[]>([]);
+  const [productTypes, setProductTypes] = useState<Parameter[]>([]);
+  const cadastro = useCadastroEmJanela<ModeloFormState>(formularioVazio);
+  const { form, setForm, editandoId: editingId } = cadastro;
   const [message, setMessage] = useState<string>("");
   const [searchTerm, setSearchTerm] = useState("");
   const [showActiveOnly, setShowActiveOnly] = useState(true);
@@ -150,14 +153,14 @@ export default function Modelos() {
     pedirExclusao({
       alvo: {
         titulo: "Excluir modelo",
-        descricao: `Modelo ${item.nome}`,
+        descricao: `Modelo nº ${item.id} · ${item.nome}`,
         aviso: "Modelo usado em vendas, kits ou produções não pode ser excluído: desative-o.",
         botao: "Excluir modelo",
       },
       url: `/api/modelos?id=${id}`,
       aoExcluir: () => {
         setModelos((prev) => prev.filter((m) => m.id !== id));
-        if (editingId === id) resetForm(true);
+        if (editingId === id) cadastro.fechar();
         setMessage("Modelo excluído com sucesso.");
       },
     });
@@ -197,97 +200,16 @@ export default function Modelos() {
   }, []);
 
   useEffect(() => {
-    if (formMode === "create" || formMode === "edit") {
-      requestAnimationFrame(() => {
-        nomeInputRef.current?.focus();
-      });
-    }
-  }, [formMode, editingId]);
-
-  function resetForm(shouldClearMessage = false) {
-    setEditingId(null);
-    setFormMode("idle");
-    setForm({
-      nome: "",
-      ativo: true,
-      tipoProduto: "",
-      baseNome: "",
-      base2Nome: "",
-      ceraGr: "",
-      cera2Gr: "",
-      esenciaMl: "",
-      essenciaNome: "",
-      pavio: "",
-      pavioCm: "",
-      coranteNome: "",
-      coranteGr: "",
-      recipiente: "",
-      pedra: "",
-      pedraGr: "",
-      extrato: "",
-      extratoGr: "",
-      lauril: "",
-      laurilGr: "",
-      oleo: "",
-      oleoGr: "",
-      argila: "",
-      argilaGr: "",
-      dioxido: "",
-      dioxidoGr: "",
-      manteiga: "",
-      manteigaGr: "",
-      embalagem: "",
-      maoDeObra: "",
-      margemLucro: "",
-    });
-    if (shouldClearMessage) {
-      setMessage("");
-    }
-  }
+    if (cadastro.aberto) requestAnimationFrame(() => nomeInputRef.current?.focus());
+  }, [cadastro.aberto, editingId]);
 
   function startNew() {
-    setEditingId(null);
-    setFormMode("create");
-    setForm({
-      nome: "",
-      ativo: true,
-      tipoProduto: "",
-      baseNome: "",
-      base2Nome: "",
-      ceraGr: "",
-      cera2Gr: "",
-      esenciaMl: "",
-      essenciaNome: "",
-      pavio: "",
-      pavioCm: "",
-      coranteNome: "",
-      coranteGr: "",
-      recipiente: "",
-      pedra: "",
-      pedraGr: "",
-      extrato: "",
-      extratoGr: "",
-      lauril: "",
-      laurilGr: "",
-      oleo: "",
-      oleoGr: "",
-      argila: "",
-      argilaGr: "",
-      dioxido: "",
-      dioxidoGr: "",
-      manteiga: "",
-      manteigaGr: "",
-      embalagem: "",
-      maoDeObra: "",
-      margemLucro: "",
-    });
+    cadastro.abrirNovo();
     setMessage("");
   }
 
   function startEdit(modelo: Modelo) {
-    setEditingId(modelo.id);
-    setFormMode("edit");
-    setForm({
+    cadastro.abrirEdicao(modelo.id, {
       nome: modelo.nome,
       ativo: modelo.ativo !== false, // Treat undefined as true
       tipoProduto: modelo.tipoProduto ?? "",
@@ -320,8 +242,7 @@ export default function Modelos() {
       maoDeObra: formatCurrencyInput(modelo.maoDeObra, 3),
       margemLucro: modelo.margemLucro.toString(),
     });
-    setMessage("Edição de modelo ativa. Faça as alterações e salve.");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setMessage("");
   }
 
   function editModelo(id: number) {
@@ -329,27 +250,22 @@ export default function Modelos() {
     if (modelo) startEdit(modelo);
   }
 
-  async function handleSubmit(event: React.FormEvent) {
+  function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (formMode === "idle") return;
+    void cadastro.salvar(async () => {
+      if (!form.tipoProduto) return "Escolha o tipo de produto.";
+      // Já existe modelo com o mesmo nome?
+      const nomeNormalizado = normalizeModelName(form.nome);
+      const existe = modelos.some(
+        (m) =>
+          normalizeModelName(m.nome) === nomeNormalizado &&
+          (editingId ? m.id !== editingId : true),
+      );
+      if (existe) return "Já existe um modelo cadastrado com este nome.";
 
-    // Verificar se já existe modelo com o mesmo nome
-    const nomeNormalizado = normalizeModelName(form.nome);
-    const existe = modelos.some(
-      (m) =>
-        normalizeModelName(m.nome) === nomeNormalizado &&
-        (editingId ? m.id !== editingId : true),
-    );
+      const method = editingId ? "PATCH" : "POST";
+      const url = editingId ? `/api/modelos?id=${editingId}` : "/api/modelos";
 
-    if (existe) {
-      setMessage("Já existe um modelo cadastrado com este nome.");
-      return;
-    }
-
-    const method = editingId ? "PATCH" : "POST";
-    const url = editingId ? `/api/modelos?id=${editingId}` : "/api/modelos";
-
-    try {
       const response = await authFetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
@@ -388,31 +304,14 @@ export default function Modelos() {
         }),
       });
 
-      const raw = await response.text();
-      const parsed = raw ? JSON.parse(raw) : null;
-
-      if (response.ok) {
-        const saved = parsed;
-        if (editingId) {
-          setModelos((prev) =>
-            prev.map((item) => (item.id === saved.id ? saved : item)),
-          );
-          resetForm();
-          setMessage("Modelo atualizado com sucesso.");
-        } else {
-          setModelos((prev) => [saved, ...prev]);
-          resetForm();
-          setMessage("Modelo cadastrado com sucesso.");
-        }
-        requestAnimationFrame(() => {
-          window.scrollTo({ top: 0, behavior: "smooth" });
-        });
-      } else {
-        setMessage(parsed?.error || "Erro ao salvar modelo.");
-      }
-    } catch {
-      setMessage("Erro inesperado ao salvar modelo. Tente novamente.");
-    }
+      if (!response.ok) return erroDaResposta(response, "Erro ao salvar modelo.");
+      const saved = await response.json();
+      setModelos((prev) =>
+        editingId ? prev.map((item) => (item.id === saved.id ? saved : item)) : [saved, ...prev],
+      );
+      setMessage(editingId ? "Modelo atualizado com sucesso." : "Modelo cadastrado com sucesso.");
+      return null;
+    });
   }
 
   const isValidProductType = (item: Insumo) =>
@@ -496,7 +395,18 @@ export default function Modelos() {
   return (
     <div>
       {janelaExclusao}
-      <h2>Modelos</h2>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <h2>Modelos</h2>
+        {canEdit && (
+          <button
+            type="button"
+            onClick={startNew}
+            style={{ padding: "10px 18px", background: COLORS.newButtonGradient, color: "white", border: "none", borderRadius: 999, cursor: "pointer", fontWeight: 700 }}
+          >
+            + Novo modelo
+          </button>
+        )}
+      </div>
       <p>
         Cadastre os modelos usados para produção. Esses dados serão base para o
         cálculo de preço final.
@@ -524,36 +434,46 @@ export default function Modelos() {
           width: "100%",
         }}
       >
-        {canEdit && (
-          <ModeloForm
-            formMode={formMode}
-            editingId={editingId}
-            form={form}
-            setForm={setForm}
-            productTypes={productTypes}
-            bases={bases}
-            essencias={essencias}
-            wicks={wicks}
-            dyes={dyes}
-            recipients={recipients}
-            stones={stones}
-            extracts={extracts}
-            surfactants={surfactants}
-            oils={oils}
-            clays={clays}
-            dioxides={dioxides}
-            butters={butters}
-            nomeInputRef={nomeInputRef}
-            handleSubmit={handleSubmit}
-            startNew={startNew}
-            resetForm={resetForm}
-            handleProductTypeChange={handleProductTypeChange}
-            embalagensVinculadas={(modelos.find((m) => m.id === editingId)?.embalagens ?? []).map((e) => ({
-              nome: e.insumo.name,
-              quantidade: e.quantidade,
-              custo: e.insumo.unitCost,
-            }))}
-          />
+        {cadastro.aberto && (
+          <JanelaCadastro
+            titulo={editingId ? `Editar modelo nº ${editingId}` : "Novo modelo"}
+            subtitulo="Organize a receita, os itens e os custos em uma única tela."
+            formId="form-modelo"
+            largura="larga"
+            salvando={cadastro.salvando}
+            alterado={cadastro.alterado}
+            onFechar={cadastro.fechar}
+            textoSalvar={editingId ? "Atualizar modelo" : "Salvar modelo"}
+          >
+            {cadastro.erro && <ErroNaJanela texto={cadastro.erro} />}
+            <ModeloForm
+              formId="form-modelo"
+              editando={editingId !== null}
+              form={form}
+              setForm={setForm}
+              productTypes={productTypes}
+              bases={bases}
+              essencias={essencias}
+              wicks={wicks}
+              dyes={dyes}
+              recipients={recipients}
+              stones={stones}
+              extracts={extracts}
+              surfactants={surfactants}
+              oils={oils}
+              clays={clays}
+              dioxides={dioxides}
+              butters={butters}
+              nomeInputRef={nomeInputRef}
+              handleSubmit={handleSubmit}
+              handleProductTypeChange={handleProductTypeChange}
+              embalagensVinculadas={(modelos.find((m) => m.id === editingId)?.embalagens ?? []).map((e) => ({
+                nome: e.insumo.name,
+                quantidade: e.quantidade,
+                custo: e.insumo.unitCost,
+              }))}
+            />
+          </JanelaCadastro>
         )}
 
         <ModeloTable

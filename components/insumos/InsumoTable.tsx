@@ -159,6 +159,7 @@ export default function InsumoTable({
         >
           <thead style={{ background: "rgba(255,255,255,0.35)" }}>
             <tr>
+              <th style={{ ...thStyle, width: 44 }} title="Número do insumo">Nº</th>
               <th style={{ ...thStyle, width: 70 }}>Status</th>
               <th style={thStyle}>Insumo</th>
               <th style={{ ...thStyle, width: 70 }}>Unidade</th>
@@ -184,6 +185,7 @@ export default function InsumoTable({
                         : "#e5e7eb",
                 }}
               >
+                <td style={{ ...tdStyle, width: 44, fontWeight: 700, color: COLORS.grayTextAlt }}>{item.id}</td>
                 <td style={{ ...tdStyle, width: 70 }}>
                   {(item.active ?? true) ? "Ativo" : "Inativo"}
                 </td>

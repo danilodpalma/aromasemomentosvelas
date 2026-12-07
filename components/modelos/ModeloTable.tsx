@@ -200,6 +200,7 @@ export default function ModeloTable({
           >
             <thead style={{ background: "rgba(255,255,255,0.35)" }}>
               <tr>
+                <th style={thStyle} title="Número do modelo">Nº</th>
                 <th style={thStyle}>Ações</th>
                 <th style={thStyle}>Nome</th>
                 <th style={thStyle}>Base</th>
@@ -242,6 +243,7 @@ export default function ModeloTable({
                         : "#e5e7eb",
                   }}
                 >
+                  <td style={{ ...tdStyle, fontWeight: 700, color: COLORS.grayTextAlt }}>{modelo.id}</td>
                   <td style={{ ...tdStyle, padding: 8, whiteSpace: "nowrap" }}>
                     <div
                       style={{
