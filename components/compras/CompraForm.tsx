@@ -47,10 +47,10 @@ export type CompraFormState = {
 export const CAMPOS_FORNECEDOR_VAZIOS = { fornecedorId: "", avaliacao: "", avaliacaoComentario: "" };
 
 type Props = {
-  isCreating: boolean;
+  /** id do <form> (o botão Salvar da janela o envia). */
+  formId: string;
   form: CompraFormState;
   setForm: React.Dispatch<React.SetStateAction<CompraFormState>>;
-  isFormEditable: boolean;
   purchaseTypes: Parameter[];
   purchaseStatuses: Parameter[];
   expenseTypeName: string;
@@ -62,15 +62,13 @@ type Props = {
   insumos: Insumo[];
   fornecedores: { id: number; nome: string }[];
   handleSubmit: (event: React.FormEvent) => void;
-  startNew: () => void;
-  resetForm: () => void;
 };
 
+/** Campos do lançamento; fica dentro da JanelaCadastro (Cancelar/Salvar no rodapé dela). */
 export default function CompraForm({
-  isCreating,
+  formId,
   form,
   setForm,
-  isFormEditable,
   purchaseTypes,
   purchaseStatuses,
   expenseTypeName,
@@ -82,48 +80,9 @@ export default function CompraForm({
   insumos,
   fornecedores,
   handleSubmit,
-  startNew,
-  resetForm,
 }: Props) {
   return (
-    <section
-      style={{
-        background: `linear-gradient(135deg, ${COLORS.cardGradientFrom} 0%, ${COLORS.cardGradientTo} 100%)`,
-        padding: 18,
-        borderRadius: 14,
-        boxShadow: COLORS.cardShadow,
-        border: COLORS.cardBorder,
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: 12,
-        }}
-      >
-        <h3 style={{ margin: 0, color: COLORS.primaryDark }}>
-          {isCreating ? "Novo lançamento" : "Lançamentos"}
-        </h3>
-        <button
-          type="button"
-          onClick={startNew}
-          style={{
-            padding: "8px 16px",
-            background: COLORS.newButtonGradient,
-            color: "white",
-            border: "none",
-            borderRadius: 999,
-            cursor: "pointer",
-            fontWeight: 600,
-          }}
-        >
-          + Novo
-        </button>
-      </div>
-
-      <form onSubmit={handleSubmit} style={{ display: "grid", gap: 16 }}>
+      <form id={formId} onSubmit={handleSubmit} style={{ display: "grid", gap: 16 }}>
         <section
           style={{
             background: `linear-gradient(135deg, ${COLORS.cardGradientFrom} 0%, ${COLORS.cardGradientTo} 100%)`,
@@ -147,7 +106,6 @@ export default function CompraForm({
                 value={form.data}
                 onChange={(e) => setForm({ ...form, data: e.target.value })}
                 required
-                disabled={!isFormEditable}
                 style={{
                   padding: 8,
                   borderRadius: 8,
@@ -162,7 +120,6 @@ export default function CompraForm({
                 onChange={(e) =>
                   setForm({ ...form, tipoLancamento: e.target.value })
                 }
-                disabled={!isFormEditable}
                 style={{
                   padding: 8,
                   borderRadius: 8,
@@ -184,7 +141,6 @@ export default function CompraForm({
                   setForm({ ...form, categoria: e.target.value })
                 }
                 placeholder="Ex.: Embalagem, Energia, Essência"
-                disabled={!isFormEditable}
                 style={{
                   padding: 8,
                   borderRadius: 8,
@@ -197,7 +153,6 @@ export default function CompraForm({
               <select
                 value={form.status}
                 onChange={(e) => setForm({ ...form, status: e.target.value })}
-                disabled={!isFormEditable}
                 style={{
                   padding: 8,
                   borderRadius: 8,
@@ -223,7 +178,6 @@ export default function CompraForm({
                     })
                   }
                   placeholder="0,00"
-                  disabled={!isFormEditable}
                   style={{
                     padding: 8,
                     borderRadius: 8,
@@ -237,7 +191,6 @@ export default function CompraForm({
               <select
                 value={form.fornecedorId}
                 onChange={(e) => setForm({ ...form, fornecedorId: e.target.value })}
-                disabled={!isFormEditable}
                 style={{ padding: 8, borderRadius: 8, border: "1px solid rgb(167, 117, 75)" }}
               >
                 <option value="">—</option>
@@ -260,7 +213,6 @@ export default function CompraForm({
                       role="radio"
                       aria-checked={Number(form.avaliacao) === nota}
                       aria-label={`${nota} estrela${nota > 1 ? "s" : ""}`}
-                      disabled={!isFormEditable}
                       onClick={() =>
                         setForm({ ...form, avaliacao: Number(form.avaliacao) === nota ? "" : String(nota) })
                       }
@@ -269,7 +221,7 @@ export default function CompraForm({
                         border: "none",
                         fontSize: 22,
                         lineHeight: 1,
-                        cursor: isFormEditable ? "pointer" : "default",
+                        cursor: "pointer",
                         color: marcada ? "#d97706" : "#d1d5db",
                         padding: "0 2px",
                       }}
@@ -289,7 +241,6 @@ export default function CompraForm({
                 value={form.avaliacaoComentario}
                 onChange={(e) => setForm({ ...form, avaliacaoComentario: e.target.value })}
                 placeholder="Ex.: essência mais fraca neste lote"
-                disabled={!isFormEditable}
                 style={{ padding: 8, borderRadius: 8, border: "1px solid rgb(167, 117, 75)" }}
               />
             </label>
@@ -301,7 +252,6 @@ export default function CompraForm({
                   setForm({ ...form, descricao: e.target.value })
                 }
                 rows={3}
-                disabled={!isFormEditable}
                 style={{
                   padding: 8,
                   borderRadius: 8,
@@ -335,7 +285,6 @@ export default function CompraForm({
               <button
                 type="button"
                 onClick={addItemRow}
-                disabled={!isFormEditable}
                 style={{
                   padding: "8px 12px",
                   background: COLORS.primary,
@@ -375,7 +324,6 @@ export default function CompraForm({
                           onChange={(e) =>
                             updateItem(index, "insumoId", e.target.value)
                           }
-                          disabled={!isFormEditable}
                           style={{
                             width: "100%",
                             padding: 8,
@@ -406,7 +354,6 @@ export default function CompraForm({
                               updateItem(index, "quantidade", String(convertido));
                             }
                           }}
-                          disabled={!isFormEditable}
                           style={{
                             width: "100%",
                             padding: 8,
@@ -422,7 +369,6 @@ export default function CompraForm({
                             updateItem(index, "unidade", e.target.value)
                           }
                           placeholder="kg/ml/un"
-                          disabled={!isFormEditable}
                           style={{
                             width: "100%",
                             padding: 8,
@@ -438,7 +384,6 @@ export default function CompraForm({
                             updateItem(index, "custoUnitario", e.target.value)
                           }
                           placeholder="0,00"
-                          disabled={!isFormEditable}
                           style={{
                             width: "100%",
                             padding: 8,
@@ -464,7 +409,6 @@ export default function CompraForm({
                         <button
                           type="button"
                           onClick={() => removeItemRow(index)}
-                          disabled={!isFormEditable}
                           style={{
                             padding: "8px 10px",
                             background: COLORS.dangerLight,
@@ -485,39 +429,6 @@ export default function CompraForm({
           </section>
         ) : null}
 
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
-          <button
-            type="button"
-            onClick={resetForm}
-            style={{
-              padding: "10px 16px",
-              background: COLORS.cancelButtonBackground,
-              color: "white",
-              border: "none",
-              borderRadius: 6,
-              cursor: "pointer",
-              fontWeight: 600,
-              height: 40,
-            }}
-          >
-            Cancelar
-          </button>
-          <button
-            type="submit"
-            disabled={!isFormEditable}
-            style={{
-              padding: "10px 18px",
-              background: COLORS.primary,
-              color: "white",
-              border: "none",
-              borderRadius: 8,
-              cursor: "pointer",
-            }}
-          >
-            {!isCreating ? "Salvar alterações" : "Salvar lançamento"}
-          </button>
-        </div>
       </form>
-    </section>
   );
 }

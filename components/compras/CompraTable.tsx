@@ -92,6 +92,7 @@ export default function CompraTable({
         >
           <thead style={{ background: "rgba(255,255,255,0.35)" }}>
             <tr>
+              <th style={{ ...thStyle, width: 48 }} title="Número do lançamento">Nº</th>
               <th style={{ ...thStyle, width: 78 }}>Data</th>
               <th style={thStyle}>Tipo</th>
               <th style={thStyle}>Categoria</th>
@@ -104,7 +105,7 @@ export default function CompraTable({
           <tbody>
             {compras.length === 0 ? (
               <tr>
-                <td colSpan={7} style={{ ...tdStyle, padding: 16 }}>
+                <td colSpan={8} style={{ ...tdStyle, padding: 16 }}>
                   Nenhum lançamento cadastrado ainda.
                 </td>
               </tr>
@@ -119,6 +120,7 @@ export default function CompraTable({
                         : COLORS.tableRowOdd,
                   }}
                 >
+                  <td style={{ ...tdStyle, fontWeight: 700, color: COLORS.grayTextAlt }}>{compra.id}</td>
                   <td style={{ ...tdStyle, width: 78 }}>
                     {new Date(compra.data).toLocaleDateString("pt-BR")}
                   </td>
