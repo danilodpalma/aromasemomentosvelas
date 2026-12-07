@@ -20,6 +20,8 @@ import {
   totalBadgeStyle,
 } from "../../components/relatorios/ui";
 import { useExclusao } from "../../components/ConfirmarExclusao";
+import JanelaCadastro, { ErroNaJanela } from "../../components/JanelaCadastro";
+import { erroDaResposta, useCadastroEmJanela } from "../../components/useCadastroEmJanela";
 
 type Cliente = {
   id: number;
@@ -87,9 +89,8 @@ export default function Clientes() {
   const [carregando, setCarregando] = useState(true);
   const [busca, setBusca] = useState("");
   const [origemFiltro, setOrigemFiltro] = useState("");
-  const [form, setForm] = useState<FormState>(FORM_VAZIO);
-  const [editandoId, setEditandoId] = useState<number | null>(null);
-  const [formAberto, setFormAberto] = useState(false);
+  const cadastro = useCadastroEmJanela<FormState>(() => FORM_VAZIO);
+  const { form, setForm, editandoId } = cadastro;
   const [detalhe, setDetalhe] = useState<ClienteDetalhe | null>(null);
   const [mensagem, setMensagem] = useState<{ texto: string; erro: boolean } | null>(null);
 
@@ -132,14 +133,12 @@ export default function Clientes() {
   }, [clientes, busca, origemFiltro]);
 
   function novo() {
-    setForm(FORM_VAZIO);
-    setEditandoId(null);
-    setFormAberto(true);
+    cadastro.abrirNovo();
     setMensagem(null);
   }
 
   function editar(cliente: Pick<Cliente, "id" | "nome" | "whatsapp" | "instagram" | "origem" | "endereco" | "observacao">) {
-    setForm({
+    cadastro.abrirEdicao(cliente.id, {
       nome: cliente.nome,
       whatsapp: cliente.whatsapp ?? "",
       instagram: cliente.instagram ?? "",
@@ -147,45 +146,32 @@ export default function Clientes() {
       endereco: cliente.endereco ?? "",
       observacao: cliente.observacao ?? "",
     });
-    setEditandoId(cliente.id);
-    setFormAberto(true);
     setMensagem(null);
-    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  function fecharForm() {
-    setFormAberto(false);
-    setEditandoId(null);
-    setForm(FORM_VAZIO);
-  }
-
-  async function salvar(event: FormEvent) {
+  function salvar(event: FormEvent) {
     event.preventDefault();
-    if (!form.nome.trim()) {
-      setMensagem({ texto: "Informe o nome da cliente.", erro: true });
-      return;
-    }
-    const res = await authFetch(editandoId ? `/api/clientes?id=${editandoId}` : "/api/clientes", {
-      method: editandoId ? "PATCH" : "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
+    void cadastro.salvar(async () => {
+      if (!form.nome.trim()) return "Informe o nome da cliente.";
+      const res = await authFetch(editandoId ? `/api/clientes?id=${editandoId}` : "/api/clientes", {
+        method: editandoId ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      if (!res.ok) return erroDaResposta(res, "Não foi possível salvar a cliente.");
+      const salvo = await res.json();
+      setMensagem({ texto: editandoId ? "Cliente atualizada." : "Cliente cadastrada.", erro: false });
+      await carregar();
+      if (detalhe && detalhe.id === salvo.id) void abrirDetalhe(salvo.id);
+      return null;
     });
-    if (!res.ok) {
-      setMensagem({ texto: await lerErro(res, "Não foi possível salvar a cliente."), erro: true });
-      return;
-    }
-    const salvo = await res.json();
-    setMensagem({ texto: editandoId ? "Cliente atualizada." : "Cliente cadastrada.", erro: false });
-    fecharForm();
-    await carregar();
-    if (detalhe && detalhe.id === salvo.id) void abrirDetalhe(salvo.id);
   }
 
   function excluir(cliente: Cliente) {
     pedirExclusao({
       alvo: {
         titulo: "Excluir cliente",
-        descricao: `Cliente ${cliente.nome}${cliente.origem ? ` · ${cliente.origem}` : ""}`,
+        descricao: `Cliente nº ${cliente.id} · ${cliente.nome}${cliente.origem ? ` · ${cliente.origem}` : ""}`,
         botao: "Excluir cliente",
       },
       url: `/api/clientes?id=${cliente.id}`,
@@ -248,9 +234,16 @@ export default function Clientes() {
         </div>
       )}
 
-      {formAberto && (
-        <form onSubmit={salvar} style={{ ...cardStyle, display: "grid", gap: 14 }}>
-          <h3 style={{ margin: 0 }}>{editandoId ? "Editar cliente" : "Nova cliente"}</h3>
+      {cadastro.aberto && (
+        <JanelaCadastro
+          titulo={editandoId ? `Editar cliente nº ${editandoId}` : "Nova cliente"}
+          formId="form-cliente"
+          salvando={cadastro.salvando}
+          alterado={cadastro.alterado}
+          onFechar={cadastro.fechar}
+        >
+          {cadastro.erro && <ErroNaJanela texto={cadastro.erro} />}
+          <form id="form-cliente" onSubmit={salvar} style={{ display: "grid", gap: 14 }}>
           <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
             <label style={labelStyle}>
               Nome *
@@ -282,19 +275,8 @@ export default function Clientes() {
             Observação
             <textarea rows={2} {...campo("observacao")} />
           </label>
-          <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-            <button
-              type="button"
-              onClick={fecharForm}
-              style={solidButton(COLORS.cancelButtonBackground)}
-            >
-              Cancelar
-            </button>
-            <button type="submit" style={buttonStyle}>
-              Salvar
-            </button>
-          </div>
-        </form>
+          </form>
+        </JanelaCadastro>
       )}
 
       {detalhe && (
@@ -336,6 +318,7 @@ export default function Clientes() {
         <table style={tableStyle}>
           <thead>
             <tr>
+              <th style={{ ...thStyle, width: 48 }} title="Número da cliente">Nº</th>
               <th style={{ ...thStyle, textAlign: "left" }}>Nome</th>
               <th style={thStyle}>WhatsApp</th>
               <th style={thStyle}>Instagram</th>
@@ -348,9 +331,9 @@ export default function Clientes() {
           </thead>
           <tbody>
             {carregando ? (
-              <EmptyRow colSpan={8}>Carregando…</EmptyRow>
+              <EmptyRow colSpan={9}>Carregando…</EmptyRow>
             ) : filtrados.length === 0 ? (
-              <EmptyRow colSpan={8}>
+              <EmptyRow colSpan={9}>
                 {clientes.length === 0
                   ? "Nenhuma cliente cadastrada ainda. Elas aparecem aqui ao lançar vendas novas ou pelo botão + Nova cliente."
                   : "Nenhuma cliente encontrada com esse filtro."}
@@ -361,6 +344,7 @@ export default function Clientes() {
                 const ig = instagramLink(cliente.instagram);
                 return (
                   <tr key={cliente.id} style={rowStyle(index)}>
+                    <td style={{ ...tdStyle, fontWeight: 700, color: COLORS.grayTextAlt }}>{cliente.id}</td>
                     <td style={{ ...tdStyle, textAlign: "left", fontWeight: 600 }}>
                       <button
                         type="button"

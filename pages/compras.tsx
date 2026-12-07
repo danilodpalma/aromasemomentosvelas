@@ -7,6 +7,8 @@ import CompraForm, { CAMPOS_FORNECEDOR_VAZIOS, CompraFormState } from "../compon
 import { converterQuantidade } from "../lib/estoqueInsumos";
 import CompraTable from "../components/compras/CompraTable";
 import { useExclusao } from "../components/ConfirmarExclusao";
+import JanelaCadastro, { ErroNaJanela } from "../components/JanelaCadastro";
+import { erroDaResposta, useCadastroEmJanela } from "../components/useCadastroEmJanela";
 
 const diaBr = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
 const reaisBr = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -62,19 +64,30 @@ type Compra = {
   }>;
 };
 
+const itemVazio = (): ItemRow => ({
+  insumoId: "",
+  quantidade: "",
+  unidade: "",
+  custoUnitario: "",
+  custoTotal: "",
+});
+
+const formularioVazio = (tipoLancamento = "Despesa", status = "Aprovado"): CompraFormState => ({
+  data: "",
+  tipoLancamento,
+  categoria: "",
+  descricao: "",
+  valor: "",
+  status,
+  ...CAMPOS_FORNECEDOR_VAZIOS,
+});
+
 export default function Compras() {
   const { canEdit, canDelete } = useAuth();
   const { pedirExclusao, janelaExclusao } = useExclusao(authFetch);
   const [insumos, setInsumos] = useState<Insumo[]>([]);
-  const [form, setForm] = useState<CompraFormState>({
-    data: "",
-    tipoLancamento: "Despesa",
-    categoria: "",
-    descricao: "",
-    valor: "",
-    status: "Aprovado",
-    ...CAMPOS_FORNECEDOR_VAZIOS,
-  });
+  const cadastro = useCadastroEmJanela<CompraFormState>(() => formularioVazio());
+  const { form, setForm, editandoId: editingId } = cadastro;
   const [fornecedores, setFornecedores] = useState<{ id: number; nome: string; ativo: boolean }[]>([]);
 
   useEffect(() => {
@@ -85,22 +98,13 @@ export default function Compras() {
       })
       .catch((error) => console.error("Falha ao carregar fornecedores:", error));
   }, []);
-  const [itens, setItens] = useState<ItemRow[]>([
-    {
-      insumoId: "",
-      quantidade: "",
-      unidade: "",
-      custoUnitario: "",
-      custoTotal: "",
-    },
-  ]);
+  const [itens, setItens] = useState<ItemRow[]>([itemVazio()]);
+  // Itens como estavam ao abrir a janela (para avisar antes de descartar).
+  const [itensIniciais, setItensIniciais] = useState("");
   const [compras, setCompras] = useState<Compra[]>([]);
   const [purchaseTypes, setPurchaseTypes] = useState<Parameter[]>([]);
   const [purchaseStatuses, setPurchaseStatuses] = useState<Parameter[]>([]);
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [isCreating, setIsCreating] = useState(false);
   const [message, setMessage] = useState("");
-  const isFormEditable = isCreating || editingId !== null;
   const expenseTypeName =
     purchaseTypes.find((opt) => opt.name === "Despesa")?.name || "Despesa";
   const inventoryTypeName =
@@ -185,73 +189,26 @@ export default function Compras() {
   }
 
   function addItemRow() {
-    setItens([
-      ...itens,
-      {
-        insumoId: "",
-        quantidade: "",
-        unidade: "",
-        custoUnitario: "",
-        custoTotal: "",
-      },
-    ]);
+    setItens([...itens, itemVazio()]);
   }
 
   function removeItemRow(index: number) {
     setItens(itens.filter((_, itemIndex) => itemIndex !== index));
   }
 
-  function resetForm() {
-    setEditingId(null);
-    setIsCreating(false);
-    setForm({
-      data: "",
-      tipoLancamento: expenseTypeName,
-      categoria: "",
-      descricao: "",
-      valor: "",
-      status: defaultStatusName,
-      ...CAMPOS_FORNECEDOR_VAZIOS,
-    });
-    setItens([
-      {
-        insumoId: "",
-        quantidade: "",
-        unidade: "",
-        custoUnitario: "",
-        custoTotal: "",
-      },
-    ]);
+  function abrirItens(lista: ItemRow[]) {
+    setItens(lista);
+    setItensIniciais(JSON.stringify(lista));
   }
 
   function startNew() {
-    setIsCreating(true);
-    setEditingId(null);
-    setForm({
-      data: "",
-      tipoLancamento: expenseTypeName,
-      categoria: "",
-      descricao: "",
-      valor: "",
-      status: defaultStatusName,
-      ...CAMPOS_FORNECEDOR_VAZIOS,
-    });
-    setItens([
-      {
-        insumoId: "",
-        quantidade: "",
-        unidade: "",
-        custoUnitario: "",
-        custoTotal: "",
-      },
-    ]);
+    cadastro.abrirNovo(formularioVazio(expenseTypeName, defaultStatusName));
+    abrirItens([itemVazio()]);
     setMessage("");
   }
 
   function startEdit(compra: Compra) {
-    setIsCreating(true);
-    setEditingId(compra.id);
-    setForm({
+    cadastro.abrirEdicao(compra.id, {
       data: compra.data.split("T")[0],
       tipoLancamento: compra.tipoLancamento,
       categoria: compra.categoria || "",
@@ -262,7 +219,7 @@ export default function Compras() {
       avaliacao: compra.avaliacao ? String(compra.avaliacao) : "",
       avaliacaoComentario: compra.avaliacaoComentario ?? "",
     });
-    setItens(
+    abrirItens(
       (compra.itens || []).length > 0
         ? (compra.itens || []).map((item) => ({
             insumoId: item.insumoId ? String(item.insumoId) : "",
@@ -271,63 +228,42 @@ export default function Compras() {
             custoUnitario: formatCurrencyInput(item.custoUnitario, 3),
             custoTotal: formatCurrencyInput(item.custoTotal, 3),
           }))
-        : [
-            {
-              insumoId: "",
-              quantidade: "",
-              unidade: "",
-              custoUnitario: "",
-              custoTotal: "",
-            },
-          ],
+        : [itemVazio()],
     );
-    setMessage("Edição ativa. Faça as alterações e salve.");
+    setMessage("");
   }
 
-  async function handleSubmit(e: React.FormEvent) {
+  function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const payload = {
-      ...form,
-      fornecedorId: form.fornecedorId ? Number(form.fornecedorId) : null,
-      avaliacao: form.avaliacao ? Number(form.avaliacao) : null,
-      valor: parseCurrencyInput(form.valor),
-      itens: itens
-        .filter((item) => item.insumoId)
-        .map((item) => ({
-          insumoId: Number(item.insumoId),
-          // "10 kg" → 10000 g (unidade do insumo).
-          quantidade: converterQuantidade(item.quantidade || "0", item.unidade) ?? 0,
-          unidade: item.unidade || undefined,
-          custoUnitario: parseCurrencyInput(item.custoUnitario),
-          custoTotal: parseCurrencyInput(item.custoTotal),
-        })),
-    };
+    void cadastro.salvar(async () => {
+      const payload = {
+        ...form,
+        fornecedorId: form.fornecedorId ? Number(form.fornecedorId) : null,
+        avaliacao: form.avaliacao ? Number(form.avaliacao) : null,
+        valor: parseCurrencyInput(form.valor),
+        itens: itens
+          .filter((item) => item.insumoId)
+          .map((item) => ({
+            insumoId: Number(item.insumoId),
+            // "10 kg" → 10000 g (unidade do insumo).
+            quantidade: converterQuantidade(item.quantidade || "0", item.unidade) ?? 0,
+            unidade: item.unidade || undefined,
+            custoUnitario: parseCurrencyInput(item.custoUnitario),
+            custoTotal: parseCurrencyInput(item.custoTotal),
+          })),
+      };
 
-    const url = editingId ? `/api/compras?id=${editingId}` : "/api/compras";
-    const method = editingId ? "PATCH" : "POST";
+      const res = await authFetch(editingId ? `/api/compras?id=${editingId}` : "/api/compras", {
+        method: editingId ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) return erroDaResposta(res, "Erro ao salvar compra.");
 
-    const res = await authFetch(url, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-
-    const data = await res.json();
-    if (!res.ok) {
-      setMessage(data.error || "Erro ao salvar compra.");
-      return;
-    }
-
-    setMessage(
-      editingId
-        ? "Compra atualizada com sucesso."
-        : "Compra registrada com sucesso.",
-    );
-    resetForm();
-    const refreshed = await authFetch("/api/compras");
-    setCompras(await refreshed.json());
-    requestAnimationFrame(() => {
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      setMessage(editingId ? "Compra atualizada com sucesso." : "Compra registrada com sucesso.");
+      const refreshed = await authFetch("/api/compras");
+      setCompras(await refreshed.json());
+      return null;
     });
   }
 
@@ -337,13 +273,14 @@ export default function Compras() {
       alvo: {
         titulo: "Excluir lançamento",
         descricao: compra
-          ? `${compra.tipoLancamento}${compra.descricao ? ` · ${compra.descricao}` : ""} · ${reaisBr(Number(compra.valor) || 0)} · ${diaBr(String(compra.data))}`
+          ? `Lançamento nº ${compra.id} · ${compra.tipoLancamento}${compra.descricao ? ` · ${compra.descricao}` : ""} · ${reaisBr(Number(compra.valor) || 0)} · ${diaBr(String(compra.data))}`
           : "Lançamento de compra/despesa",
         botao: "Excluir lançamento",
       },
       url: `/api/compras?id=${id}`,
       aoExcluir: () => {
         setCompras((prev) => prev.filter((item) => item.id !== id));
+        if (editingId === id) cadastro.fechar();
         setMessage("Lançamento excluído com sucesso.");
       },
     });
@@ -352,9 +289,20 @@ export default function Compras() {
   return (
     <div>
       {janelaExclusao}
-      <h2 style={{ marginBottom: 6, color: COLORS.primaryDark }}>
-        Compras e despesas
-      </h2>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <h2 style={{ marginBottom: 6, color: COLORS.primaryDark }}>
+          Compras e despesas
+        </h2>
+        {canEdit && (
+          <button
+            type="button"
+            onClick={startNew}
+            style={{ padding: "10px 18px", background: COLORS.newButtonGradient, color: "white", border: "none", borderRadius: 999, cursor: "pointer", fontWeight: 700 }}
+          >
+            + Novo lançamento
+          </button>
+        )}
+      </div>
       <p style={{ marginTop: 0, color: COLORS.primaryDarkAlt }}>
         Registre compras de insumos e despesas financeiras, com atualização
         automática do estoque quando a compra for aprovada.
@@ -373,20 +321,21 @@ export default function Compras() {
         </div>
       ) : null}
 
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          gap: 20,
-          marginTop: 20,
-        }}
-      >
-        {canEdit && (
+      {cadastro.aberto && (
+        <JanelaCadastro
+          titulo={editingId ? `Editar lançamento nº ${editingId}` : "Novo lançamento"}
+          formId="form-compra"
+          largura="larga"
+          salvando={cadastro.salvando}
+          alterado={cadastro.alterado || JSON.stringify(itens) !== itensIniciais}
+          onFechar={cadastro.fechar}
+          textoSalvar={editingId ? "Salvar alterações" : "Salvar lançamento"}
+        >
+          {cadastro.erro && <ErroNaJanela texto={cadastro.erro} />}
           <CompraForm
-            isCreating={isCreating}
+            formId="form-compra"
             form={form}
             setForm={setForm}
-            isFormEditable={isFormEditable}
             purchaseTypes={purchaseTypes}
             purchaseStatuses={purchaseStatuses}
             expenseTypeName={expenseTypeName}
@@ -398,11 +347,9 @@ export default function Compras() {
             insumos={insumos}
             fornecedores={fornecedores.filter((f) => f.ativo || String(f.id) === form.fornecedorId)}
             handleSubmit={handleSubmit}
-            startNew={startNew}
-            resetForm={resetForm}
           />
-        )}
-      </div>
+        </JanelaCadastro>
+      )}
 
       <CompraTable
         compras={compras}

@@ -61,3 +61,34 @@ textarea {
 .so-impressao {
   display: none;
 }
+
+/* Indicador "salvando" do BotaoSalvar. */
+.girando {
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  border-top-color: #fff;
+  border-radius: 50%;
+  display: inline-block;
+  animation: girar 0.8s linear infinite;
+}
+
+@keyframes girar {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .girando {
+    animation-duration: 2.4s;
+  }
+}
+
+/* Janela de cadastro em tela pequena: ocupa a tela toda. */
+@media (max-width: 640px) {
+  .janela-cadastro {
+    max-height: none !important;
+    border-radius: 0 !important;
+  }
+}

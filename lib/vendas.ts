@@ -316,3 +316,25 @@ export function summarizeByProduct(
     })
     .sort((a, b) => b.margem - a.margem);
 }
+
+/**
+ * "Impressão digital" de uma venda para detectar o envio repetido (clique duplo):
+ * cliente, dia, forma de pagamento, total e itens (ordem não importa).
+ */
+export function assinaturaVenda(venda: {
+  cliente: string;
+  dataVenda: string | Date;
+  formaPagamento: string;
+  total: number;
+  itens: Array<{ modeloVela: string; quantidade: number; precoUnitario: number }>;
+}) {
+  const dia = new Date(venda.dataVenda).toISOString().slice(0, 10);
+  const itens = venda.itens
+    .map((i) => `${normalizeText(i.modeloVela)}:${Number(i.quantidade)}:${Number(i.precoUnitario).toFixed(2)}`)
+    .sort()
+    .join(",");
+  return [normalizeText(venda.cliente), dia, normalizeText(venda.formaPagamento), Number(venda.total).toFixed(2), itens].join("|");
+}
+
+/** Janela em que uma venda idêntica é tratada como envio repetido. */
+export const JANELA_VENDA_REPETIDA_MS = 2 * 60 * 1000;

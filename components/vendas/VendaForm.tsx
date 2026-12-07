@@ -59,6 +59,10 @@ type Props = {
   onSubmit: (event: React.FormEvent) => void;
   onStartNew: () => void;
   onCancel: () => void;
+  /** Dentro da JanelaCadastro: só os campos (título e botões ficam na janela). */
+  emJanela?: boolean;
+  /** id do <form>, para o botão Salvar do rodapé da janela. */
+  formId?: string;
 };
 
 export default function VendaForm({
@@ -75,6 +79,8 @@ export default function VendaForm({
   onSubmit,
   onStartNew,
   onCancel,
+  emJanela = false,
+  formId,
 }: Props) {
   const subtotalPedido = form.itens.reduce((sum, item) => {
     const quantidade = Number(item.quantidade || 0);
@@ -91,14 +97,19 @@ export default function VendaForm({
 
   return (
     <div
-      style={{
-        background: `linear-gradient(135deg, ${COLORS.cardGradientFrom} 0%, ${COLORS.cardGradientTo} 100%)`,
-        padding: 15,
-        borderRadius: 14,
-        boxShadow: COLORS.cardShadow,
-        border: COLORS.cardBorder,
-      }}
+      style={
+        emJanela
+          ? undefined
+          : {
+              background: `linear-gradient(135deg, ${COLORS.cardGradientFrom} 0%, ${COLORS.cardGradientTo} 100%)`,
+              padding: 15,
+              borderRadius: 14,
+              boxShadow: COLORS.cardShadow,
+              border: COLORS.cardBorder,
+            }
+      }
     >
+      {!emJanela && (
       <div
         style={{
           display: "flex",
@@ -127,8 +138,9 @@ export default function VendaForm({
           + Novo
         </button>
       </div>
+      )}
 
-      <form onSubmit={onSubmit}>
+      <form id={formId} onSubmit={onSubmit}>
         <div
           style={{
             display: "grid",
@@ -724,6 +736,7 @@ export default function VendaForm({
           </label>
         </div>
 
+        {!emJanela && (
         <div
           style={{
             display: "flex",
@@ -765,6 +778,7 @@ export default function VendaForm({
             </button>
           )}
         </div>
+        )}
       </form>
     </div>
   );
