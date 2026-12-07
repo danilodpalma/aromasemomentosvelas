@@ -11,6 +11,8 @@ import {
 } from "../lib/vendas";
 import { useExclusao } from "../components/ConfirmarExclusao";
 import { CATEGORIA_LABEL } from "../lib/exclusoes";
+import JanelaCadastro, { ErroNaJanela } from "../components/JanelaCadastro";
+import { erroDaResposta, useCadastroEmJanela } from "../components/useCadastroEmJanela";
 
 type Parameter = {
   id: number;
@@ -37,6 +39,35 @@ const actionButtonStyle: React.CSSProperties = {
   cursor: "pointer",
 };
 
+type FormState = {
+  name: string;
+  category: Parameter["category"];
+  paymentGroup: PaymentGroup | "";
+};
+
+const formularioVazio = (category: Parameter["category"] = "productType"): FormState => ({
+  name: "",
+  category,
+  paymentGroup: "",
+});
+
+const campoStyle: React.CSSProperties = {
+  width: "100%",
+  marginTop: 6,
+  padding: "8px 10px",
+  border: "1px solid rgb(166, 116, 71)",
+  borderRadius: 8,
+  background: "#fff",
+  fontSize: 13,
+  boxSizing: "border-box",
+};
+
+const rotuloStyle: React.CSSProperties = {
+  display: "block",
+  fontWeight: 600,
+  color: COLORS.primaryDark,
+};
+
 const SINGLE_VALUE_CATEGORIES: Parameter["category"][] = [
   "netWithdrawalPercent",
   "marginGreenPercent",
@@ -47,14 +78,9 @@ export default function Parametros() {
   const { canEdit, canDelete } = useAuth();
   const { pedirExclusao, janelaExclusao } = useExclusao(authFetch);
   const [types, setTypes] = useState<Parameter[]>([]);
-  const [name, setName] = useState("");
-  const [category, setCategory] =
-    useState<Parameter["category"]>("productType");
-  const [paymentGroup, setPaymentGroup] = useState<PaymentGroup | "">("");
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [isCreating, setIsCreating] = useState(false);
+  const cadastro = useCadastroEmJanela<FormState>(() => formularioVazio());
+  const { form, setForm, editandoId: editingId } = cadastro;
   const [message, setMessage] = useState("");
-  const isFormActive = isCreating || editingId !== null;
   // Valores em edição no quadro de faixas (null = mostrando os salvos).
   const [marginDraft, setMarginDraft] = useState<{
     green: string;
@@ -141,49 +167,35 @@ export default function Parametros() {
     void loadParameters();
   }, []);
 
-  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
+  function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!isFormActive) return;
-    if (!name.trim()) return setMessage("Nome obrigatório.");
-    if (category === "paymentMethod" && !paymentGroup) {
-      return setMessage("Escolha o tipo da forma de pagamento.");
-    }
-
-    const url = editingId
-      ? `/api/productTypes?id=${editingId}`
-      : "/api/productTypes";
-    const method = editingId ? "PATCH" : "POST";
-
-    const res = await authFetch(url, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: name.trim(),
-        category,
-        paymentGroup: category === "paymentMethod" ? paymentGroup : null,
-      }),
-    });
-
-    if (res.ok) {
+    void cadastro.salvar(async () => {
+      if (!form.name.trim()) return "Nome obrigatório.";
+      if (form.category === "paymentMethod" && !form.paymentGroup) {
+        return "Escolha o tipo da forma de pagamento.";
+      }
+      const res = await authFetch(
+        editingId ? `/api/productTypes?id=${editingId}` : "/api/productTypes",
+        {
+          method: editingId ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: form.name.trim(),
+            category: form.category,
+            paymentGroup: form.category === "paymentMethod" ? form.paymentGroup : null,
+          }),
+        },
+      );
+      if (!res.ok) return erroDaResposta(res, "Erro ao salvar.");
       const saved = await res.json();
       setTypes((prev) =>
         editingId
           ? prev.map((t) => (t.id === saved.id ? saved : t))
           : [saved, ...prev],
       );
-      setName("");
-      setCategory("productType");
-      setPaymentGroup("");
-      setEditingId(null);
-      setIsCreating(false);
-      setMessage("Salvo com sucesso.");
-      requestAnimationFrame(() => {
-        window.scrollTo({ top: 0, behavior: "smooth" });
-      });
-    } else {
-      const err = await res.json();
-      setMessage(err?.error || "Erro ao salvar.");
-    }
+      setMessage(editingId ? "Parâmetro atualizado." : "Parâmetro cadastrado.");
+      return null;
+    });
   }
 
   function handleDelete(id: number) {
@@ -192,7 +204,7 @@ export default function Parametros() {
       alvo: {
         titulo: "Excluir parâmetro",
         descricao: parametro
-          ? `${CATEGORIA_LABEL[parametro.category] ?? parametro.category}: ${parametro.name}`
+          ? `Parâmetro nº ${parametro.id} · ${CATEGORIA_LABEL[parametro.category] ?? parametro.category}: ${parametro.name}`
           : "Parâmetro",
         aviso: "Parâmetro em uso (por exemplo, forma de pagamento com vendas) não pode ser excluído.",
         botao: "Excluir parâmetro",
@@ -206,31 +218,18 @@ export default function Parametros() {
   }
 
   function startEdit(t: Parameter) {
-    setIsCreating(false);
-    setEditingId(t.id);
-    setName(t.name);
-    setCategory(t.category);
-    // Sem tipo salvo ainda: já sugere o tipo deduzido pelo nome.
-    setPaymentGroup(t.paymentGroup ?? inferPaymentGroup(t.name) ?? "");
-    setMessage("");
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-
-  function startNew() {
-    setEditingId(null);
-    setName("");
-    setCategory("productType");
-    setPaymentGroup("");
-    setIsCreating(true);
+    cadastro.abrirEdicao(t.id, {
+      name: t.name,
+      category: t.category,
+      // Sem tipo salvo ainda: já sugere o tipo deduzido pelo nome.
+      paymentGroup: t.paymentGroup ?? inferPaymentGroup(t.name) ?? "",
+    });
     setMessage("");
   }
 
-  function cancelForm() {
-    setEditingId(null);
-    setName("");
-    setCategory("productType");
-    setPaymentGroup("");
-    setIsCreating(false);
+  function startNew(category: Parameter["category"] = "productType") {
+    cadastro.abrirNovo(formularioVazio(category));
+    setMessage("");
   }
 
   const safeTypes = Array.isArray(types) ? types : [];
@@ -397,7 +396,11 @@ export default function Parametros() {
     title: string,
     emptyText: string,
     items: Parameter[],
+    category: Parameter["category"],
   ) {
+    // Percentual líquido é valor único: só edita, não cria outro.
+    const podeAdicionar =
+      canEdit && !(SINGLE_VALUE_CATEGORIES.includes(category) && items.length > 0);
     return (
       <div
         style={{
@@ -408,15 +411,44 @@ export default function Parametros() {
           boxShadow: "0 4px 12px rgba(92, 54, 24, 0.06)",
         }}
       >
-        <h3
+        <div
           style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 8,
             margin: "0 0 10px",
-            color: COLORS.primaryDark,
-            fontSize: 15,
           }}
         >
-          {title}
-        </h3>
+          <h3 style={{ margin: 0, color: COLORS.primaryDark, fontSize: 15 }}>
+            {title}
+          </h3>
+          {podeAdicionar && (
+            <button
+              type="button"
+              onClick={() => startNew(category)}
+              title={`Adicionar em ${title.toLowerCase()}`}
+              aria-label={`Adicionar em ${title.toLowerCase()}`}
+              style={{
+                ...actionButtonStyle,
+                background: COLORS.newButtonGradient,
+                borderRadius: "50%",
+                width: 26,
+                height: 26,
+                padding: 0,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 18,
+                lineHeight: 1,
+                fontWeight: 700,
+                flexShrink: 0,
+              }}
+            >
+              +
+            </button>
+          )}
+        </div>
         {items.length === 0 ? (
           <p style={{ margin: 0, color: COLORS.primaryDarkText }}>
             {emptyText}
@@ -498,7 +530,18 @@ export default function Parametros() {
   return (
     <div>
       {janelaExclusao}
-      <h2>Parâmetros</h2>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <h2>Parâmetros</h2>
+        {canEdit && (
+          <button
+            type="button"
+            onClick={() => startNew()}
+            style={{ padding: "10px 18px", background: COLORS.newButtonGradient, color: "white", border: "none", borderRadius: 999, cursor: "pointer", fontWeight: 700 }}
+          >
+            + Novo parâmetro
+          </button>
+        )}
+      </div>
       <p>
         Gerencie os parâmetros usados no sistema: tipos de produto, unidades,
         formas de pagamento e status de venda.
@@ -524,196 +567,75 @@ export default function Parametros() {
           marginTop: 20,
         }}
       >
-        {canEdit && (
-          <div
-            style={{
-              background: `linear-gradient(135deg, ${COLORS.cardGradientFrom} 0%, ${COLORS.cardGradientTo} 100%)`,
-              padding: 18,
-              borderRadius: 14,
-              boxShadow: COLORS.cardShadow,
-              border: COLORS.cardBorder,
-            }}
+        {cadastro.aberto && (
+          <JanelaCadastro
+            titulo={editingId ? `Editar parâmetro nº ${editingId}` : "Novo parâmetro"}
+            formId="form-parametro"
+            salvando={cadastro.salvando}
+            alterado={cadastro.alterado}
+            onFechar={cadastro.fechar}
+            textoSalvar={editingId ? "Atualizar" : "Criar"}
           >
-            <div
+            {cadastro.erro && <ErroNaJanela texto={cadastro.erro} />}
+            <form
+              id="form-parametro"
+              onSubmit={handleSubmit}
               style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
                 gap: 12,
-                marginBottom: 12,
-                flexWrap: "wrap",
               }}
             >
-              <h3 style={{ margin: 0, color: COLORS.primaryDark }}>
-                {editingId
-                  ? "Editar parâmetro"
-                  : isCreating
-                    ? "Novo parâmetro"
-                    : "Parâmetros"}
-              </h3>
-              {!isFormActive && (
-                <button
-                  type="button"
-                  onClick={startNew}
-                  style={{
-                    padding: "8px 16px",
-                    background: COLORS.newButtonGradient,
-                    color: "white",
-                    border: "none",
-                    borderRadius: 999,
-                    cursor: "pointer",
-                    fontWeight: 600,
-                  }}
+              <label style={rotuloStyle}>
+                Categoria do parâmetro
+                <select
+                  value={form.category}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, category: e.target.value as Parameter["category"] }))
+                  }
+                  style={campoStyle}
                 >
-                  + Novo
-                </button>
-              )}
-            </div>
-            <form onSubmit={handleSubmit}>
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-                  gap: 12,
-                }}
-              >
-                <label
-                  style={{
-                    display: "block",
-                    fontWeight: 600,
-                    color: COLORS.primaryDark,
-                  }}
-                >
-                  Categoria do parâmetro
+                  <option value="productType">Tipo de produto</option>
+                  <option value="unit">Unidade</option>
+                  <option value="paymentMethod">Forma de pagamento</option>
+                  <option value="saleStatus">Status da venda</option>
+                  <option value="purchaseStatus">Status da compra</option>
+                  <option value="purchaseType">Tipo de lançamento</option>
+                  <option value="netWithdrawalPercent">
+                    Percentual líquido a retirar (%)
+                  </option>
+                </select>
+              </label>
+              <label style={rotuloStyle}>
+                Nome do parâmetro
+                <input
+                  autoFocus
+                  value={form.name}
+                  onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
+                  style={campoStyle}
+                />
+              </label>
+              {form.category === "paymentMethod" && (
+                <label style={rotuloStyle}>
+                  Tipo (para o resumo financeiro)
                   <select
-                    disabled={!isFormActive}
-                    value={category}
+                    value={form.paymentGroup}
                     onChange={(e) =>
-                      setCategory(e.target.value as Parameter["category"])
+                      setForm((prev) => ({ ...prev, paymentGroup: e.target.value as PaymentGroup | "" }))
                     }
-                    style={{
-                      width: "100%",
-                      marginTop: 6,
-                      padding: "8px 10px",
-                      border: "1px solid rgb(166, 116, 71)",
-                      borderRadius: 8,
-                      background: isFormActive ? "#fff" : COLORS.grayLight,
-                      fontSize: 13,
-                    }}
+                    style={campoStyle}
                   >
-                    <option value="productType">Tipo de produto</option>
-                    <option value="unit">Unidade</option>
-                    <option value="paymentMethod">Forma de pagamento</option>
-                    <option value="saleStatus">Status da venda</option>
-                    <option value="purchaseStatus">Status da compra</option>
-                    <option value="purchaseType">Tipo de lançamento</option>
-                    <option value="netWithdrawalPercent">
-                      Percentual líquido a retirar (%)
-                    </option>
-
+                    <option value="">Escolha</option>
+                    {PAYMENT_GROUPS.map((group) => (
+                      <option key={group.value} value={group.value}>
+                        {group.label}
+                      </option>
+                    ))}
                   </select>
                 </label>
-                <label
-                  style={{
-                    display: "block",
-                    fontWeight: 600,
-                    color: COLORS.primaryDark,
-                  }}
-                >
-                  Nome do parâmetro
-                  <input
-                    disabled={!isFormActive}
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    style={{
-                      width: "100%",
-                      marginTop: 6,
-                      padding: "8px 10px",
-                      border: "1px solid rgb(166, 116, 71)",
-                      borderRadius: 8,
-                      background: isFormActive ? "#fff" : COLORS.grayLight,
-                      fontSize: 13,
-                    }}
-                  />
-                </label>
-                {category === "paymentMethod" && (
-                  <label
-                    style={{
-                      display: "block",
-                      fontWeight: 600,
-                      color: COLORS.primaryDark,
-                    }}
-                  >
-                    Tipo (para o resumo financeiro)
-                    <select
-                      disabled={!isFormActive}
-                      value={paymentGroup}
-                      onChange={(e) =>
-                        setPaymentGroup(e.target.value as PaymentGroup | "")
-                      }
-                      style={{
-                        width: "100%",
-                        marginTop: 6,
-                        padding: "8px 10px",
-                        border: "1px solid rgb(166, 116, 71)",
-                        borderRadius: 8,
-                        background: isFormActive ? "#fff" : COLORS.grayLight,
-                        fontSize: 13,
-                      }}
-                    >
-                      <option value="">Escolha</option>
-                      {PAYMENT_GROUPS.map((group) => (
-                        <option key={group.value} value={group.value}>
-                          {group.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-              </div>
-              <div
-                style={{
-                  display: "flex",
-                  gap: 10,
-                  marginTop: 14,
-                  flexWrap: "wrap",
-                }}
-              >
-                <button
-                  type="submit"
-                  disabled={!isFormActive}
-                  style={{
-                    padding: "10px 16px",
-                    background: isFormActive ? COLORS.primary : "#a78b58",
-                    color: "white",
-                    border: "none",
-                    borderRadius: 6,
-                    cursor: isFormActive ? "pointer" : "not-allowed",
-                  }}
-                >
-                  {editingId ? "Atualizar" : "Criar"}
-                </button>
-                {isFormActive && (
-                  <button
-                    type="button"
-                    onClick={cancelForm}
-                    style={{
-                      padding: "10px 16px",
-                      background: COLORS.cancelButtonBackground,
-                      color: "white",
-                      border: "none",
-                      borderRadius: 6,
-                      fontWeight: 600,
-                      cursor: "pointer",
-                      height: 40,
-                    }}
-                  >
-                    Cancelar
-                  </button>
-                )}
-              </div>
+              )}
             </form>
-          </div>
+          </JanelaCadastro>
         )}
 
         <div
@@ -736,36 +658,43 @@ export default function Parametros() {
               "Tipos de produto cadastrados",
               "Nenhum tipo cadastrado.",
               productTypes,
+              "productType",
             )}
             {renderParameterGroup(
               "Unidades cadastradas",
               "Nenhuma unidade cadastrada.",
               unitTypes,
+              "unit",
             )}
             {renderParameterGroup(
               "Formas de pagamento cadastradas",
               "Nenhuma forma de pagamento cadastrada.",
               paymentMethods,
+              "paymentMethod",
             )}
             {renderParameterGroup(
               "Status de venda cadastrados",
               "Nenhum status cadastrado.",
               saleStatuses,
+              "saleStatus",
             )}
             {renderParameterGroup(
               "Status de compra cadastrados",
               "Nenhum status de compra cadastrado.",
               purchaseStatuses,
+              "purchaseStatus",
             )}
             {renderParameterGroup(
               "Tipos de lançamento cadastrados",
               "Nenhum tipo de lançamento cadastrado.",
               purchaseTypes,
+              "purchaseType",
             )}
             {renderParameterGroup(
               "Percentual líquido a retirar",
               "35% (padrão)",
               netWithdrawalPercent,
+              "netWithdrawalPercent",
             )}
             {renderMarginBands()}
           </div>

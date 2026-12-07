@@ -6,6 +6,8 @@ import { authFetch } from "../lib/apiClient";
 import { COLORS } from "../styles/theme";
 import { useAuth } from "../context";
 import { useExclusao } from "../components/ConfirmarExclusao";
+import JanelaCadastro, { ErroNaJanela } from "../components/JanelaCadastro";
+import { erroDaResposta, useCadastroEmJanela } from "../components/useCadastroEmJanela";
 import { formatarQuantidade } from "../lib/estoque";
 
 type Fornecedor = {
@@ -126,14 +128,12 @@ export default function Fornecedores() {
   const [carregando, setCarregando] = useState(true);
   const [busca, setBusca] = useState("");
   const [mostrarAtivos, setMostrarAtivos] = useState(true);
-  const [form, setForm] = useState<FormState>(FORM_VAZIO);
-  const [editandoId, setEditandoId] = useState<number | null>(null);
-  const [modo, setModo] = useState<"idle" | "create" | "edit">("idle");
+  const cadastro = useCadastroEmJanela<FormState>(() => FORM_VAZIO);
+  const { form, setForm, editandoId } = cadastro;
   const [abertoId, setAbertoId] = useState<number | null>(null);
   const [detalhe, setDetalhe] = useState<{ compras: CompraDetalhe[]; insumos: { id: number; name: string }[] } | null>(null);
   const [mensagem, setMensagem] = useState<{ texto: string; erro: boolean } | null>(null);
   const nomeRef = useRef<HTMLInputElement>(null);
-  const bloqueado = modo === "idle";
 
   async function carregar() {
     try {
@@ -159,49 +159,40 @@ export default function Fornecedores() {
   }, [fornecedores, busca, mostrarAtivos]);
 
   function novo() {
-    setForm(FORM_VAZIO);
-    setEditandoId(null);
-    setModo("create");
+    cadastro.abrirNovo();
     setMensagem(null);
     requestAnimationFrame(() => nomeRef.current?.focus());
   }
 
   function editar(f: Fornecedor) {
-    setForm({ nome: f.nome, contato: f.contato ?? "", observacao: f.observacao ?? "", ativo: f.ativo });
-    setEditandoId(f.id);
-    setModo("edit");
+    cadastro.abrirEdicao(f.id, { nome: f.nome, contato: f.contato ?? "", observacao: f.observacao ?? "", ativo: f.ativo });
     setMensagem(null);
-    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function cancelar() {
-    setModo("idle");
-    setEditandoId(null);
-    setForm(FORM_VAZIO);
+    cadastro.fechar();
   }
 
-  async function salvar(event: FormEvent) {
+  function salvar(event: FormEvent) {
     event.preventDefault();
-    if (bloqueado) return;
-    const res = await authFetch(editandoId ? `/api/fornecedores?id=${editandoId}` : "/api/fornecedores", {
-      method: editandoId ? "PATCH" : "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
+    void cadastro.salvar(async () => {
+      const res = await authFetch(editandoId ? `/api/fornecedores?id=${editandoId}` : "/api/fornecedores", {
+        method: editandoId ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      if (!res.ok) return erroDaResposta(res, "Não foi possível salvar.");
+      setMensagem({ texto: editandoId ? "Fornecedor atualizado." : "Fornecedor cadastrado.", erro: false });
+      await carregar();
+      return null;
     });
-    if (!res.ok) {
-      setMensagem({ texto: await lerErro(res, "Não foi possível salvar."), erro: true });
-      return;
-    }
-    setMensagem({ texto: editandoId ? "Fornecedor atualizado." : "Fornecedor cadastrado.", erro: false });
-    cancelar();
-    await carregar();
   }
 
   function excluir(f: Fornecedor) {
     pedirExclusao({
       alvo: {
         titulo: "Excluir fornecedor",
-        descricao: `Fornecedor ${f.nome}`,
+        descricao: `Fornecedor nº ${f.id} · ${f.nome}`,
         aviso: f.compras > 0 ? "Fornecedor com compras não pode ser excluído: desative-o." : undefined,
         botao: "Excluir fornecedor",
       },
@@ -233,7 +224,18 @@ export default function Fornecedores() {
   return (
     <div>
       {janelaExclusao}
-      <h2>Fornecedores</h2>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <h2>Fornecedores</h2>
+        {canEdit && (
+          <button
+            type="button"
+            onClick={novo}
+            style={{ padding: "10px 18px", background: COLORS.newButtonGradient, color: "white", border: "none", borderRadius: 999, cursor: "pointer", fontWeight: 700 }}
+          >
+            + Novo fornecedor
+          </button>
+        )}
+      </div>
       <p>
         De quem vocês compram insumos e embalagens. Ao lançar uma compra, dê uma nota de 1 a 5 e um comentário: aqui
         aparece a média de cada fornecedor para comparar a qualidade.
@@ -254,53 +256,47 @@ export default function Fornecedores() {
       )}
 
       <div style={{ display: "grid", gap: 20, marginTop: 20 }}>
-        {canEdit && (
-          <form onSubmit={salvar} style={{ ...cardStyle, display: "grid", gap: 14 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-              <h3 style={{ margin: 0, color: COLORS.primaryDark }}>{editandoId ? "Editar fornecedor" : "Novo fornecedor"}</h3>
-              <button
-                type="button"
-                onClick={novo}
-                style={{ padding: "8px 16px", background: COLORS.newButtonGradient, color: "white", border: "none", borderRadius: 999, cursor: "pointer", fontWeight: 600 }}
-              >
-                + Novo
-              </button>
-            </div>
+        {cadastro.aberto && (
+          <JanelaCadastro
+            titulo={editandoId ? `Editar fornecedor nº ${editandoId}` : "Novo fornecedor"}
+            formId="form-fornecedor"
+            salvando={cadastro.salvando}
+            alterado={cadastro.alterado}
+            onFechar={cancelar}
+          >
+            {cadastro.erro && <ErroNaJanela texto={cadastro.erro} />}
+            <form id="form-fornecedor" onSubmit={salvar} style={{ display: "grid", gap: 14 }}>
             <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
               <label style={fieldLabelStyle}>
                 Nome
                 <input
                   ref={nomeRef}
                   required
-                  disabled={bloqueado}
                   value={form.nome}
                   onChange={(e) => setForm((p) => ({ ...p, nome: e.target.value }))}
-                  style={fieldStyle(bloqueado)}
+                  style={fieldStyle(false)}
                 />
               </label>
               <label style={fieldLabelStyle}>
                 Contato
                 <input
-                  disabled={bloqueado}
                   value={form.contato}
                   placeholder="WhatsApp, site ou Instagram"
                   onChange={(e) => setForm((p) => ({ ...p, contato: e.target.value }))}
-                  style={fieldStyle(bloqueado)}
+                  style={fieldStyle(false)}
                 />
               </label>
               <label style={fieldLabelStyle}>
                 Observação
                 <input
-                  disabled={bloqueado}
                   value={form.observacao}
                   placeholder="Prazo de entrega, frete, pedido mínimo…"
                   onChange={(e) => setForm((p) => ({ ...p, observacao: e.target.value }))}
-                  style={fieldStyle(bloqueado)}
+                  style={fieldStyle(false)}
                 />
               </label>
             </div>
-            {!bloqueado && (
-              <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600 }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600 }}>
                 <Interruptor
                   ligado={form.ativo}
                   rotulo={form.ativo ? "Fornecedor ativo" : "Fornecedor inativo"}
@@ -308,34 +304,8 @@ export default function Fornecedores() {
                 />
                 {form.ativo ? "Ativo" : "Inativo"}
               </label>
-            )}
-            <div style={{ display: "flex", gap: 12 }}>
-              <button
-                type="submit"
-                disabled={bloqueado}
-                style={{
-                  padding: "10px 16px",
-                  background: bloqueado ? COLORS.gray : "linear-gradient(135deg, #a76f4b 0%, #8c5331 100%)",
-                  color: "white",
-                  border: "none",
-                  borderRadius: 999,
-                  cursor: bloqueado ? "not-allowed" : "pointer",
-                  fontWeight: 600,
-                }}
-              >
-                {editandoId ? "Atualizar fornecedor" : "Salvar fornecedor"}
-              </button>
-              {!bloqueado && (
-                <button
-                  type="button"
-                  onClick={cancelar}
-                  style={{ padding: "10px 16px", background: COLORS.cancelButtonBackground, color: "white", border: "none", borderRadius: 6, fontWeight: 600, cursor: "pointer" }}
-                >
-                  Cancelar
-                </button>
-              )}
-            </div>
-          </form>
+            </form>
+          </JanelaCadastro>
         )}
 
         <div style={{ ...cardStyle, padding: 20, boxShadow: COLORS.cardShadow }}>
@@ -365,6 +335,7 @@ export default function Fornecedores() {
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11.5 }}>
                 <thead style={{ background: "rgba(255,255,255,0.35)" }}>
                   <tr>
+                    <th style={{ ...thStyle, width: 48 }} title="Número do fornecedor">Nº</th>
                     <th style={thStyle}>Ações</th>
                     <th style={thStyle}>Fornecedor</th>
                     <th style={thStyle}>Contato</th>
@@ -379,6 +350,7 @@ export default function Fornecedores() {
                   {filtrados.map((f, index) => (
                     <Fragment key={f.id}>
                       <tr style={{ background: index % 2 === 0 ? COLORS.tableRowEven : COLORS.tableRowOdd }}>
+                        <td style={{ ...tdStyle, fontWeight: 700, color: COLORS.grayTextAlt }}>{f.id}</td>
                         <td style={tdStyle}>
                           <div style={{ display: "flex", gap: 6, justifyContent: "center" }}>
                             {canEdit && (
@@ -418,7 +390,7 @@ export default function Fornecedores() {
                       </tr>
                       {abertoId === f.id && (
                         <tr>
-                          <td colSpan={8} style={{ ...tdStyle, background: "rgb(252, 250, 246)", textAlign: "left" }}>
+                          <td colSpan={9} style={{ ...tdStyle, background: "rgb(252, 250, 246)", textAlign: "left" }}>
                             {!detalhe ? (
                               "Carregando…"
                             ) : (

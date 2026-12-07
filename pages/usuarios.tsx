@@ -5,6 +5,8 @@ import { useAuth } from "../context";
 import { authFetch } from "../lib/apiClient";
 import { COLORS } from "../styles/theme";
 import { useExclusao } from "../components/ConfirmarExclusao";
+import JanelaCadastro, { ErroNaJanela } from "../components/JanelaCadastro";
+import { erroDaResposta, useCadastroEmJanela } from "../components/useCadastroEmJanela";
 
 type UserRow = {
   id: number;
@@ -51,6 +53,20 @@ const qtyBadgeStyle: React.CSSProperties = {
   color: "#5b3a22",
 };
 
+type FormState = { name: string; email: string; role: string };
+
+const FORM_VAZIO: FormState = { name: "", email: "", role: "VIEWER" };
+
+const campoStyle: React.CSSProperties = {
+  width: "100%",
+  marginTop: 6,
+  padding: "8px 10px",
+  border: "1px solid rgb(166, 116, 71)",
+  borderRadius: 8,
+  background: "#fff",
+  boxSizing: "border-box",
+};
+
 const actionButtonStyle: React.CSSProperties = {
   padding: "5px 8px",
   color: "white",
@@ -65,14 +81,10 @@ export default function Usuarios() {
   const router = useRouter();
 
   const [users, setUsers] = useState<UserRow[]>([]);
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState("VIEWER");
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [isCreating, setIsCreating] = useState(false);
+  const cadastro = useCadastroEmJanela<FormState>(() => FORM_VAZIO);
+  const { form, setForm, editandoId: editingId } = cadastro;
   const [message, setMessage] = useState("");
   const [loadingList, setLoadingList] = useState(true);
-  const isFormActive = isCreating || editingId !== null;
 
   useEffect(() => {
     if (!isLoading && (!isAuthenticated || !isAdmin)) {
@@ -102,76 +114,40 @@ export default function Usuarios() {
     }
   }
 
-  async function handleSubmit(e: React.FormEvent) {
+  function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!isFormActive) return;
-    setMessage("");
-
-    try {
+    void cadastro.salvar(async () => {
       const res = await authFetch(
         editingId ? `/api/users?id=${editingId}` : "/api/users",
         {
           method: editingId ? "PATCH" : "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, email, role }),
+          body: JSON.stringify(form),
         },
       );
+      if (!res.ok) return erroDaResposta(res, "Erro ao salvar o usuário.");
       const data = await res.json();
-
-      if (res.ok) {
-        setUsers((prev) =>
-          editingId
-            ? prev.map((user) => (user.id === data.id ? data : user))
-            : [...prev, data],
-        );
-        setName("");
-        setEmail("");
-        setRole("VIEWER");
-        setEditingId(null);
-        setIsCreating(false);
-        setMessage(
-          editingId
-            ? "Usuário atualizado com sucesso."
-            : "Usuário cadastrado com sucesso.",
-        );
-        requestAnimationFrame(() => {
-          window.scrollTo({ top: 0, behavior: "smooth" });
-        });
-      } else {
-        setMessage(data.error || "Erro ao cadastrar usuário.");
-      }
-    } catch {
-      setMessage("Erro inesperado ao cadastrar usuário.");
-    }
+      setUsers((prev) =>
+        editingId
+          ? prev.map((user) => (user.id === data.id ? data : user))
+          : [...prev, data],
+      );
+      setMessage(
+        editingId
+          ? "Usuário atualizado com sucesso."
+          : "Usuário cadastrado com sucesso.",
+      );
+      return null;
+    });
   }
 
   function startNew() {
-    setEditingId(null);
-    setName("");
-    setEmail("");
-    setRole("VIEWER");
-    setIsCreating(true);
+    cadastro.abrirNovo();
     setMessage("");
   }
 
   function startEdit(user: UserRow) {
-    setEditingId(user.id);
-    setIsCreating(false);
-    setName(user.name);
-    setEmail(user.email);
-    setRole(user.role);
-    setMessage("Edição de usuário ativa. Faça as alterações e salve.");
-    requestAnimationFrame(() => {
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    });
-  }
-
-  function cancelForm() {
-    setEditingId(null);
-    setIsCreating(false);
-    setName("");
-    setEmail("");
-    setRole("VIEWER");
+    cadastro.abrirEdicao(user.id, { name: user.name, email: user.email, role: user.role });
     setMessage("");
   }
 
@@ -180,14 +156,14 @@ export default function Usuarios() {
     pedirExclusao({
       alvo: {
         titulo: "Remover usuário",
-        descricao: usuario ? `${usuario.name} (${usuario.email})` : "Usuário",
+        descricao: usuario ? `Usuário nº ${usuario.id} · ${usuario.name} (${usuario.email})` : "Usuário",
         aviso: "A pessoa perde o acesso ao sistema.",
         botao: "Remover acesso",
       },
       url: `/api/users?id=${id}`,
       aoExcluir: () => {
         setUsers((prev) => prev.filter((u) => u.id !== id));
-        if (editingId === id) cancelForm();
+        if (editingId === id) cadastro.fechar();
         setMessage("Usuário removido.");
       },
     });
@@ -200,7 +176,16 @@ export default function Usuarios() {
   return (
     <div>
       {janelaExclusao}
-      <h2 style={{ marginBottom: 6, color: COLORS.primaryDark }}>Usuários</h2>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <h2 style={{ marginBottom: 6, color: COLORS.primaryDark }}>Usuários</h2>
+        <button
+          type="button"
+          onClick={startNew}
+          style={{ padding: "10px 18px", background: COLORS.newButtonGradient, color: "white", border: "none", borderRadius: 999, cursor: "pointer", fontWeight: 700 }}
+        >
+          + Novo usuário
+        </button>
+      </div>
       <p style={{ marginTop: 0, color: COLORS.primaryDarkAlt }}>
         Cadastre quem pode acessar o sistema. O acesso é feito por e-mail e
         código, sem senha — basta a pessoa estar cadastrada aqui.
@@ -231,151 +216,61 @@ export default function Usuarios() {
           marginTop: 20,
         }}
       >
-        <section
-          style={{
-            background: `linear-gradient(135deg, ${COLORS.cardGradientFrom} 0%, ${COLORS.cardGradientTo} 100%)`,
-            padding: 18,
-            borderRadius: 14,
-            boxShadow: COLORS.cardShadow,
-            border: COLORS.cardBorder,
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: 12,
-              marginBottom: 12,
-              flexWrap: "wrap",
-            }}
+        {cadastro.aberto && (
+          <JanelaCadastro
+            titulo={editingId ? `Editar usuário nº ${editingId}` : "Novo usuário"}
+            subtitulo="O acesso é por e-mail e código, sem senha."
+            formId="form-usuario"
+            salvando={cadastro.salvando}
+            alterado={cadastro.alterado}
+            onFechar={cadastro.fechar}
+            textoSalvar={editingId ? "Atualizar" : "Cadastrar"}
           >
-            <h3 style={{ margin: 0, color: COLORS.primaryDark }}>
-              {editingId
-                ? "Editar usuário"
-                : isCreating
-                  ? "Novo usuário"
-                  : "Usuários"}
-            </h3>
-            {!isFormActive && (
-              <button
-                type="button"
-                onClick={startNew}
-                style={{
-                  padding: "8px 14px",
-                  background: COLORS.newButtonGradient,
-                  color: "white",
-                  border: "none",
-                  borderRadius: 6,
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-              >
-                + Novo
-              </button>
-            )}
-          </div>
-          <form
-            onSubmit={handleSubmit}
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-              gap: 12,
-              alignItems: "end",
-            }}
-          >
-            <label style={{ fontWeight: 600, color: COLORS.primaryDark }}>
-              Nome
-              <input
-                disabled={!isFormActive}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                required
-                style={{
-                  width: "100%",
-                  marginTop: 6,
-                  padding: "8px 10px",
-                  border: "1px solid rgb(166, 116, 71)",
-                  borderRadius: 8,
-                  background: isFormActive ? "#fff" : COLORS.grayLight,
-                }}
-              />
-            </label>
-            <label style={{ fontWeight: 600, color: COLORS.primaryDark }}>
-              E-mail
-              <input
-                disabled={!isFormActive}
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-                style={{
-                  width: "100%",
-                  marginTop: 6,
-                  padding: "8px 10px",
-                  border: "1px solid rgb(166, 116, 71)",
-                  borderRadius: 8,
-                  background: isFormActive ? "#fff" : COLORS.grayLight,
-                }}
-              />
-            </label>
-            <label style={{ fontWeight: 600, color: COLORS.primaryDark }}>
-              Perfil
-              <select
-                disabled={!isFormActive}
-                value={role}
-                onChange={(e) => setRole(e.target.value)}
-                style={{
-                  width: "100%",
-                  marginTop: 6,
-                  padding: "8px 10px",
-                  border: "1px solid rgb(166, 116, 71)",
-                  borderRadius: 8,
-                  background: isFormActive ? "#fff" : COLORS.grayLight,
-                }}
-              >
-                <option value="VIEWER">Visualizador</option>
-                <option value="EDITOR">Editor</option>
-                <option value="ADMIN">Administrador</option>
-              </select>
-            </label>
-            <button
-              type="submit"
-              disabled={!isFormActive}
+            {cadastro.erro && <ErroNaJanela texto={cadastro.erro} />}
+            <form
+              id="form-usuario"
+              onSubmit={handleSubmit}
               style={{
-                padding: "10px 16px",
-                background: `linear-gradient(135deg, ${COLORS.buttonGradientFrom} 0%, ${COLORS.buttonGradientTo} 100%)`,
-                color: "white",
-                border: "none",
-                borderRadius: 999,
-                fontWeight: 600,
-                cursor: isFormActive ? "pointer" : "not-allowed",
-                height: 40,
-                opacity: isFormActive ? 1 : 0.6,
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+                gap: 12,
               }}
             >
-              {editingId ? "Atualizar" : "Cadastrar"}
-            </button>
-            {isFormActive && (
-              <button
-                type="button"
-                onClick={cancelForm}
-                style={{
-                  padding: "10px 16px",
-                  background: COLORS.cancelButtonBackground,
-                  color: "white",
-                  border: "none",
-                  borderRadius: 6,
-                  fontWeight: 600,
-                  cursor: "pointer",
-                  height: 40,
-                }}
-              >
-                Cancelar
-              </button>
-            )}
-          </form>
-        </section>
+              <label style={{ fontWeight: 600, color: COLORS.primaryDark }}>
+                Nome
+                <input
+                  autoFocus
+                  value={form.name}
+                  onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
+                  required
+                  style={campoStyle}
+                />
+              </label>
+              <label style={{ fontWeight: 600, color: COLORS.primaryDark }}>
+                E-mail
+                <input
+                  type="email"
+                  value={form.email}
+                  onChange={(e) => setForm((prev) => ({ ...prev, email: e.target.value }))}
+                  required
+                  style={campoStyle}
+                />
+              </label>
+              <label style={{ fontWeight: 600, color: COLORS.primaryDark }}>
+                Perfil
+                <select
+                  value={form.role}
+                  onChange={(e) => setForm((prev) => ({ ...prev, role: e.target.value }))}
+                  style={campoStyle}
+                >
+                  <option value="VIEWER">Visualizador</option>
+                  <option value="EDITOR">Editor</option>
+                  <option value="ADMIN">Administrador</option>
+                </select>
+              </label>
+            </form>
+          </JanelaCadastro>
+        )}
 
         <section
           style={{
@@ -397,6 +292,7 @@ export default function Usuarios() {
             >
               <thead style={{ background: "rgba(255,255,255,0.35)" }}>
                 <tr>
+                  <th style={{ ...thStyle, width: 48 }} title="Número do usuário">Nº</th>
                   <th style={thStyle}>Nome</th>
                   <th style={thStyle}>E-mail</th>
                   <th style={thStyle}>Perfil</th>
@@ -407,7 +303,7 @@ export default function Usuarios() {
                 {users.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={4}
+                      colSpan={5}
                       style={{ ...tdStyle, padding: 16 }}
                     >
                       Nenhum usuário cadastrado ainda.
@@ -424,6 +320,7 @@ export default function Usuarios() {
                             : COLORS.tableRowOdd,
                       }}
                     >
+                      <td style={{ ...tdStyle, fontWeight: 700, color: COLORS.grayTextAlt }}>{u.id}</td>
                       <td
                         style={tdStyle}
                       >

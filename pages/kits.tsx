@@ -1,7 +1,7 @@
 // pages/kits.tsx
 // Cadastros → Kits: combinação de modelos já cadastrados. O custo vem dos
 // modelos (insumos de hoje) + custo extra do kit (caixa, fita, cartão...).
-// Visual no mesmo padrão da tela de Modelos (formulário em cima, lista embaixo).
+// Lista na tela; cadastro e edição numa janela (JanelaCadastro).
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { authFetch } from "../lib/apiClient";
 import { COLORS } from "../styles/theme";
@@ -13,6 +13,8 @@ import {
 } from "../lib/currency";
 import { custoDoKit, precoAvulso } from "../lib/kits";
 import { useExclusao } from "../components/ConfirmarExclusao";
+import JanelaCadastro, { ErroNaJanela } from "../components/JanelaCadastro";
+import { erroDaResposta, useCadastroEmJanela } from "../components/useCadastroEmJanela";
 
 type ModeloResumo = { id: number; nome: string; valorVendido: number; ativo: boolean };
 
@@ -36,8 +38,6 @@ type FormState = {
   ativo: boolean;
   itens: ItemForm[];
 };
-
-type FormMode = "idle" | "create" | "edit";
 
 const novoFormulario = (): FormState => ({
   nome: "",
@@ -228,12 +228,10 @@ export default function Kits() {
   const [carregando, setCarregando] = useState(true);
   const [busca, setBusca] = useState("");
   const [mostrarAtivos, setMostrarAtivos] = useState(true);
-  const [form, setForm] = useState<FormState>(novoFormulario);
-  const [editandoId, setEditandoId] = useState<number | null>(null);
-  const [formMode, setFormMode] = useState<FormMode>("idle");
+  const cadastro = useCadastroEmJanela<FormState>(novoFormulario);
+  const { form, setForm, editandoId } = cadastro;
   const [mensagem, setMensagem] = useState<{ texto: string; erro: boolean } | null>(null);
   const nomeRef = useRef<HTMLInputElement>(null);
-  const bloqueado = formMode === "idle";
 
   async function carregar() {
     try {
@@ -289,15 +287,13 @@ export default function Kits() {
   );
 
   function novo() {
-    setForm(novoFormulario());
-    setEditandoId(null);
-    setFormMode("create");
+    cadastro.abrirNovo();
     setMensagem(null);
     requestAnimationFrame(() => nomeRef.current?.focus());
   }
 
   function editar(kit: Kit) {
-    setForm({
+    cadastro.abrirEdicao(kit.id, {
       nome: kit.nome,
       valorVendido: formatCurrencyInput(kit.valorVendido, 2),
       custoExtra: kit.custoExtra ? formatCurrencyInput(kit.custoExtra, 2) : "",
@@ -308,16 +304,11 @@ export default function Kits() {
         quantidade: String(item.quantidade),
       })),
     });
-    setEditandoId(kit.id);
-    setFormMode("edit");
     setMensagem(null);
-    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function cancelar() {
-    setFormMode("idle");
-    setEditandoId(null);
-    setForm(novoFormulario());
+    cadastro.fechar();
   }
 
   function alterarItem(index: number, campo: keyof ItemForm, valor: string) {
@@ -327,36 +318,33 @@ export default function Kits() {
     }));
   }
 
-  async function salvar(event: FormEvent) {
+  function salvar(event: FormEvent) {
     event.preventDefault();
-    if (bloqueado) return;
-    const res = await authFetch(editandoId ? `/api/kits?id=${editandoId}` : "/api/kits", {
-      method: editandoId ? "PATCH" : "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        nome: form.nome,
-        valorVendido: parseCurrencyInput(form.valorVendido),
-        custoExtra: parseCurrencyInput(form.custoExtra),
-        obsCustoExtra: form.obsCustoExtra,
-        ativo: form.ativo,
-        itens: componentesForm.map(({ modeloId, quantidade }) => ({ modeloId, quantidade })),
-      }),
+    void cadastro.salvar(async () => {
+      const res = await authFetch(editandoId ? `/api/kits?id=${editandoId}` : "/api/kits", {
+        method: editandoId ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          nome: form.nome,
+          valorVendido: parseCurrencyInput(form.valorVendido),
+          custoExtra: parseCurrencyInput(form.custoExtra),
+          obsCustoExtra: form.obsCustoExtra,
+          ativo: form.ativo,
+          itens: componentesForm.map(({ modeloId, quantidade }) => ({ modeloId, quantidade })),
+        }),
+      });
+      if (!res.ok) return erroDaResposta(res, "Não foi possível salvar o kit.");
+      setMensagem({ texto: editandoId ? "Kit atualizado com sucesso." : "Kit cadastrado com sucesso.", erro: false });
+      await carregar();
+      return null;
     });
-    if (!res.ok) {
-      setMensagem({ texto: await lerErro(res, "Não foi possível salvar o kit."), erro: true });
-      return;
-    }
-    setMensagem({ texto: editandoId ? "Kit atualizado com sucesso." : "Kit cadastrado com sucesso.", erro: false });
-    cancelar();
-    await carregar();
-    requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "smooth" }));
   }
 
   function excluir(kit: Kit) {
     pedirExclusao({
       alvo: {
         titulo: "Excluir kit",
-        descricao: `Kit ${kit.nome} · ${kit.itens.map((item) => `${item.quantidade}x ${item.modelo.nome}`).join(" + ")}`,
+        descricao: `Kit nº ${kit.id} · ${kit.nome} · ${kit.itens.map((item) => `${item.quantidade}x ${item.modelo.nome}`).join(" + ")}`,
         aviso: "As vendas já feitas com este kit não mudam.",
         botao: "Excluir kit",
       },
@@ -371,7 +359,6 @@ export default function Kits() {
 
   const moedaProps = (chave: "valorVendido" | "custoExtra") => ({
     value: form[chave],
-    disabled: bloqueado,
     inputMode: "decimal" as const,
     placeholder: "0,00",
     onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
@@ -381,7 +368,7 @@ export default function Kits() {
         ...prev,
         [chave]: prev[chave] ? formatCurrencyInput(prev[chave], 2) : "",
       })),
-    style: fieldStyle(bloqueado),
+    style: fieldStyle(false),
   });
 
   const totalAtivos = kits.filter((kit) => kit.ativo).length;
@@ -389,7 +376,18 @@ export default function Kits() {
   return (
     <div>
       {janelaExclusao}
-      <h2>Kits</h2>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <h2>Kits</h2>
+        {canEdit && (
+          <button
+            type="button"
+            onClick={novo}
+            style={{ padding: "10px 18px", background: COLORS.newButtonGradient, color: "white", border: "none", borderRadius: 999, cursor: "pointer", fontWeight: 700 }}
+          >
+            + Novo kit
+          </button>
+        )}
+      </div>
       <p>
         Monte kits com os modelos já cadastrados. Na venda, o kit é separado nos
         modelos com o preço dividido, e os relatórios por produto continuam certos.
@@ -410,44 +408,18 @@ export default function Kits() {
       )}
 
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 20, marginTop: 20 }}>
-        {canEdit && (
-          <div style={cardStyle}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                marginBottom: 12,
-                gap: 12,
-                flexWrap: "wrap",
-              }}
-            >
-              <div>
-                <h3 style={{ margin: 0, color: COLORS.primaryDark }}>
-                  {editandoId ? "Editar kit" : "Novo kit"}
-                </h3>
-                <p style={{ margin: "4px 0 0", color: COLORS.primaryDarkAlt, fontSize: 13 }}>
-                  Escolha os modelos, o preço do kit e o custo extra da embalagem.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={novo}
-                style={{
-                  padding: "8px 16px",
-                  background: COLORS.newButtonGradient,
-                  color: "white",
-                  border: "none",
-                  borderRadius: 999,
-                  cursor: "pointer",
-                  fontWeight: 600,
-                }}
-              >
-                + Novo
-              </button>
-            </div>
-
-            <form onSubmit={salvar} style={{ display: "grid", gap: 14 }}>
+        {cadastro.aberto && (
+          <JanelaCadastro
+            titulo={editandoId ? `Editar kit nº ${editandoId}` : "Novo kit"}
+            subtitulo="Escolha os modelos, o preço do kit e o custo extra da embalagem."
+            formId="form-kit"
+            salvando={cadastro.salvando}
+            alterado={cadastro.alterado}
+            onFechar={cancelar}
+            textoSalvar={editandoId ? "Atualizar kit" : "Salvar kit"}
+          >
+            {cadastro.erro && <ErroNaJanela texto={cadastro.erro} />}
+            <form id="form-kit" onSubmit={salvar} style={{ display: "grid", gap: 14 }}>
               {/* Dados do kit */}
               <div style={sectionCardStyle}>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
@@ -456,11 +428,10 @@ export default function Kits() {
                     <input
                       ref={nomeRef}
                       required
-                      disabled={bloqueado}
                       value={form.nome}
                       onChange={(e) => setForm((prev) => ({ ...prev, nome: e.target.value }))}
                       placeholder="Ex.: Kit Momento Meu"
-                      style={fieldStyle(bloqueado)}
+                      style={fieldStyle(false)}
                     />
                   </label>
                   <label style={fieldLabelStyle}>
@@ -475,11 +446,10 @@ export default function Kits() {
                   <label style={fieldLabelStyle}>
                     O que é o custo extra
                     <input
-                      disabled={bloqueado}
                       value={form.obsCustoExtra}
                       onChange={(e) => setForm((prev) => ({ ...prev, obsCustoExtra: e.target.value }))}
                       placeholder="Ex.: caixa MDF + fita"
-                      style={fieldStyle(bloqueado)}
+                      style={fieldStyle(false)}
                     />
                   </label>
                 </div>
@@ -500,17 +470,16 @@ export default function Kits() {
                   <strong style={{ color: COLORS.primaryDark, fontSize: 14 }}>Modelos do kit</strong>
                   <button
                     type="button"
-                    disabled={bloqueado}
                     onClick={() =>
                       setForm((prev) => ({ ...prev, itens: [...prev.itens, { modeloId: "", quantidade: "1" }] }))
                     }
                     style={{
                       padding: "6px 14px",
-                      background: bloqueado ? COLORS.gray : COLORS.newButtonGradient,
+                      background: COLORS.newButtonGradient,
                       color: "white",
                       border: "none",
                       borderRadius: 999,
-                      cursor: bloqueado ? "not-allowed" : "pointer",
+                      cursor: "pointer",
                       fontWeight: 600,
                     }}
                   >
@@ -527,10 +496,9 @@ export default function Kits() {
                       <label style={{ ...fieldLabelStyle, flex: "0 1 380px", minWidth: 220 }}>
                         Modelo
                         <select
-                          disabled={bloqueado}
                           value={item.modeloId}
                           onChange={(e) => alterarItem(index, "modeloId", e.target.value)}
-                          style={fieldStyle(bloqueado)}
+                          style={fieldStyle(false)}
                         >
                           <option value="">Escolha</option>
                           {modelos
@@ -547,24 +515,23 @@ export default function Kits() {
                         <input
                           type="number"
                           min={1}
-                          disabled={bloqueado}
                           value={item.quantidade}
                           onChange={(e) => alterarItem(index, "quantidade", e.target.value)}
-                          style={fieldStyle(bloqueado)}
+                          style={fieldStyle(false)}
                         />
                       </label>
                       <button
                         type="button"
-                        disabled={bloqueado || form.itens.length <= 1}
+                        disabled={form.itens.length <= 1}
                         onClick={() =>
                           setForm((prev) => ({ ...prev, itens: prev.itens.filter((_, i) => i !== index) }))
                         }
                         style={{
                           ...smallButton(
-                            bloqueado || form.itens.length <= 1 ? COLORS.gray : COLORS.dangerLight,
+                            form.itens.length <= 1 ? COLORS.gray : COLORS.dangerLight,
                           ),
                           padding: "8px 12px",
-                          cursor: bloqueado || form.itens.length <= 1 ? "not-allowed" : "pointer",
+                          cursor: form.itens.length <= 1 ? "not-allowed" : "pointer",
                         }}
                       >
                         Remover
@@ -605,8 +572,7 @@ export default function Kits() {
               </div>
 
               {/* Status disponível no cadastro e na edição (kit novo começa ativo). */}
-              {!bloqueado && (
-                <label style={{ display: "block" }}>
+              <label style={{ display: "block" }}>
                   Status do kit
                   <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 8 }}>
                     <Interruptor
@@ -620,45 +586,9 @@ export default function Kits() {
                     </span>
                   </div>
                 </label>
-              )}
 
-              <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-                <button
-                  type="submit"
-                  disabled={bloqueado}
-                  style={{
-                    padding: "10px 16px",
-                    background: bloqueado ? COLORS.gray : "linear-gradient(135deg, #a76f4b 0%, #8c5331 100%)",
-                    color: "white",
-                    border: "none",
-                    borderRadius: 999,
-                    cursor: bloqueado ? "not-allowed" : "pointer",
-                    fontWeight: 600,
-                  }}
-                >
-                  {editandoId ? "Atualizar kit" : "Salvar kit"}
-                </button>
-                {!bloqueado && (
-                  <button
-                    type="button"
-                    onClick={cancelar}
-                    style={{
-                      padding: "10px 16px",
-                      background: COLORS.cancelButtonBackground,
-                      color: "white",
-                      border: "none",
-                      borderRadius: 6,
-                      fontWeight: 600,
-                      cursor: "pointer",
-                      height: 40,
-                    }}
-                  >
-                    Cancelar
-                  </button>
-                )}
-              </div>
             </form>
-          </div>
+          </JanelaCadastro>
         )}
 
         {/* Lista */}
@@ -718,6 +648,7 @@ export default function Kits() {
               <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 800, fontSize: 11.5 }}>
                 <thead style={{ background: "rgba(255,255,255,0.35)" }}>
                   <tr>
+                    <th style={{ ...thStyle, width: 48 }} title="Número do kit">Nº</th>
                     <th style={thStyle}>Ações</th>
                     <th style={thStyle}>Kit</th>
                     <th style={thStyle}>Modelos</th>
@@ -753,6 +684,7 @@ export default function Kits() {
                               : "#e5e7eb",
                         }}
                       >
+                        <td style={{ ...tdStyle, fontWeight: 700, color: COLORS.grayTextAlt }}>{kit.id}</td>
                         <td style={{ ...tdStyle, padding: 8, whiteSpace: "nowrap" }}>
                           <div style={{ display: "flex", justifyContent: "center", gap: 6 }}>
                             {canEdit && (
